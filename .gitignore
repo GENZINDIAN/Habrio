@@ -1,0 +1,10 @@
+node_modules/
+client/dist/
+uploads/*
+!uploads/.gitkeep
+.env
+.DS_Store
+*.log
+.gcloud/
+# Personal study notes, deleted later: kept out of the repository
+explainers/
