@@ -189,13 +189,16 @@ r.get('/query-categories', async (_req, res) => {
   res.json({ qcs, pcs });
 });
 
+// No on/off: every message is welcome. What the AI is told about an area, and what to say about its gaps.
 async function saveQueryCategory(code, b) {
   const name = str(b.name, 120);
   if (!name) throw bad('Name required');
-  const vals = [name, str(b.icon, 8) || '🧰', str(b.covers, 1000), b.active !== false, Number(b.sort_order) || 0];
-  if (code) return one('UPDATE query_categories SET name=$2, icon=$3, covers=$4, active=$5, sort_order=$6 WHERE code=$1 RETURNING *', [code, ...vals]);
+  const vals = [name, str(b.icon, 8) || '🧰', str(b.covers, 1000), str(b.ai_context, 4000), str(b.coming_soon, 3000), str(b.not_offered, 3000), Number(b.sort_order) || 0];
+  if (code) {
+    return one('UPDATE query_categories SET name=$2, icon=$3, covers=$4, ai_context=$5, coming_soon=$6, not_offered=$7, sort_order=$8 WHERE code=$1 RETURNING *', [code, ...vals]);
+  }
   const next = await one(`SELECT 'QC' || lpad((COALESCE(max(substring(code from 3)::int), 0) + 1)::text, 2, '0') AS code FROM query_categories WHERE code ~ '^QC[0-9]+$'`);
-  return one('INSERT INTO query_categories (code, name, icon, covers, active, sort_order) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *', [next.code, ...vals]);
+  return one('INSERT INTO query_categories (code, name, icon, covers, ai_context, coming_soon, not_offered, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *', [next.code, ...vals]);
 }
 r.post('/query-categories', async (req, res) => { const qc = await saveQueryCategory(null, req.body); clearKnowledgeCache(); res.json({ qc }); });
 r.put('/query-categories/:code', async (req, res) => {
@@ -222,16 +225,16 @@ async function saveMechanism(code, b) {
   const fee = b.fee === '' || b.fee === null || b.fee === undefined ? null : Number(b.fee);
   if (fee !== null && !(fee >= 0)) throw bad('Fee must be a number');
   const vals = [name, b.behaviour, str(b.description, 3000), str(b.resident_message, 1000), str(b.ai_guidance, 3000), JSON.stringify(validSchema(b.required_fields || [])),
-    fee, str(b.fee_note, 300), str(b.response_text, 200), b.active !== false, Number(b.sort_order) || 0];
+    fee, str(b.fee_note, 300), str(b.response_text, 200), b.active !== false, Number(b.sort_order) || 0, str(b.pricing_guide, 3000)];
   if (code) {
     return one(`UPDATE fulfilment_mechanisms SET name=$2, behaviour=$3, description=$4, resident_message=$5, ai_guidance=$6, required_fields=$7,
-                       fee=$8, fee_note=$9, response_text=$10, active=$11, sort_order=$12 WHERE code=$1 RETURNING *`, [code, ...vals]);
+                       fee=$8, fee_note=$9, response_text=$10, active=$11, sort_order=$12, pricing_guide=$13 WHERE code=$1 RETURNING *`, [code, ...vals]);
   }
   const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 30) || 'mechanism';
   let newCode = base;
   for (let i = 2; await one('SELECT 1 FROM fulfilment_mechanisms WHERE code = $1', [newCode]); i++) newCode = `${base}_${i}`;
-  return one(`INSERT INTO fulfilment_mechanisms (code, name, behaviour, description, resident_message, ai_guidance, required_fields, fee, fee_note, response_text, active, sort_order)
-              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`, [newCode, ...vals]);
+  return one(`INSERT INTO fulfilment_mechanisms (code, name, behaviour, description, resident_message, ai_guidance, required_fields, fee, fee_note, response_text, active, sort_order, pricing_guide)
+              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`, [newCode, ...vals]);
 }
 r.post('/mechanisms', async (req, res) => { const mechanism = await saveMechanism(null, req.body); clearKnowledgeCache(); res.json({ mechanism }); });
 r.put('/mechanisms/:code', async (req, res) => {
@@ -319,7 +322,7 @@ r.get('/providers', async (req, res) => {
        (SELECT string_agg(c.name, ', ') FROM provider_categories pc JOIN categories c ON c.id = pc.category_id WHERE pc.provider_id = p.id) AS categories,
        (SELECT json_agg(json_build_object('society_id', ps.society_id, 'distance_m', ps.distance_m)) FROM provider_societies ps WHERE ps.provider_id = p.id) AS societies,
        (SELECT json_agg(x.subcategory_id) FROM provider_subcategories x WHERE x.provider_id = p.id) AS subcategory_ids,
-       (SELECT json_agg(json_build_object('section', i.section, 'name', i.name, 'unit', i.unit, 'price', i.price, 'available', i.available) ORDER BY i.sort_order, i.id)
+       (SELECT json_agg(json_build_object('section', i.section, 'name', i.name, 'unit', i.unit, 'description', i.description, 'price', i.price, 'available', i.available) ORDER BY i.sort_order, i.id)
           FROM catalog_items i WHERE i.provider_id = p.id) AS catalog
      FROM providers p LEFT JOIN users u ON u.id = p.added_by
      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
@@ -367,8 +370,8 @@ async function saveProvider(id, b, userId) {
         if (!itemName) continue;
         const price = Number(item.price);
         if (!(price >= 0)) throw bad(`Price for "${itemName}" must be a number`);
-        await one('INSERT INTO catalog_items (provider_id, section, name, unit, price, available, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id',
-          [p.id, str(item.section, 60), itemName, str(item.unit, 40), price, item.available !== false, i++], db);
+        await one('INSERT INTO catalog_items (provider_id, section, name, unit, description, price, available, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',
+          [p.id, str(item.section, 60), itemName, str(item.unit, 40), str(item.description, 200), price, item.available !== false, i++], db);
       }
     }
     if (Array.isArray(b.societies)) {
@@ -387,20 +390,39 @@ r.put('/providers/:id', async (req, res) => res.json({ provider: await saveProvi
 
 // ---------------- Self-service places ----------------
 r.get('/places', async (req, res) => {
-  res.json({ places: await many('SELECT * FROM places WHERE ($1::int IS NULL OR society_id = $1) ORDER BY society_id, distance_m NULLS LAST, name', [numOrNull(req.query.societyId)]) });
+  const places = await many(
+    `SELECT p.*, COALESCE((SELECT json_agg(json_build_object('section', i.section, 'name', i.name, 'unit', i.unit, 'price', i.price) ORDER BY i.sort_order, i.id)
+                             FROM place_items i WHERE i.place_id = p.id), '[]') AS items
+       FROM places p WHERE ($1::int IS NULL OR p.society_id = $1) ORDER BY p.society_id, p.distance_m NULLS LAST, p.name`, [numOrNull(req.query.societyId)]);
+  res.json({ places });
 });
 
 async function savePlace(id, b) {
   const params = [Number(b.society_id), str(b.name, 120), str(b.kind, 60), str(b.tags, 1000), str(b.address, 300), numOrNull(b.distance_m),
     str(b.timings, 120), bool(b.delivers), str(b.notes, 1000), b.active !== false];
   if (!params[0] || !params[1]) throw bad('Society and name are required');
-  const row = id
-    ? await one(`UPDATE places SET society_id=$1, name=$2, kind=$3, tags=$4, address=$5, distance_m=$6, timings=$7, delivers=$8, notes=$9, active=$10
-                 WHERE id=$11 RETURNING *`, [...params, id])
-    : await one(`INSERT INTO places (society_id, name, kind, tags, address, distance_m, timings, delivers, notes, active)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`, params);
-  if (!row) throw notFound();
-  return row;
+  return tx(async (db) => {
+    const row = id
+      ? await one(`UPDATE places SET society_id=$1, name=$2, kind=$3, tags=$4, address=$5, distance_m=$6, timings=$7, delivers=$8, notes=$9, active=$10
+                   WHERE id=$11 RETURNING *`, [...params, id], db)
+      : await one(`INSERT INTO places (society_id, name, kind, tags, address, distance_m, timings, delivers, notes, active)
+                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`, params, db);
+    if (!row) throw notFound();
+    // The price list residents can look at (there is no cart for places)
+    if (Array.isArray(b.items)) {
+      await one('DELETE FROM place_items WHERE place_id = $1 RETURNING id', [row.id], db);
+      let i = 0;
+      for (const item of b.items.slice(0, 200)) {
+        const itemName = str(item.name, 120);
+        if (!itemName) continue;
+        const price = item.price === '' || item.price === null || item.price === undefined ? null : Number(item.price);
+        if (price !== null && !(price >= 0)) throw bad(`Price for "${itemName}" must be a number (or empty)`);
+        await one('INSERT INTO place_items (place_id, section, name, unit, price, sort_order) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
+          [row.id, str(item.section, 60), itemName, str(item.unit, 40), price, i++], db);
+      }
+    }
+    return row;
+  });
 }
 r.post('/places', async (req, res) => res.json({ place: await savePlace(null, req.body) }));
 r.put('/places/:id', async (req, res) => res.json({ place: await savePlace(intParam(req.params.id), req.body) }));
@@ -549,7 +571,7 @@ r.post('/pricing/plans', async (req, res) => {
   res.json({ plan: row });
 });
 
-const SETTING_KEYS = ['subscription_enabled', 'custom_response_minutes', 'assistant_incentive_per_request', 'masked_number_pool', 'ai_max_questions', 'ai_soft_questions', 'ai_confidence'];
+const SETTING_KEYS = ['subscription_enabled', 'custom_response_minutes', 'assistant_incentive_per_request', 'masked_number_pool', 'ai_wrap_up_after', 'ai_confidence'];
 r.put('/settings', async (req, res) => {
   for (const [k, v] of Object.entries(req.body || {})) {
     if (!SETTING_KEYS.includes(k)) continue;
@@ -633,7 +655,7 @@ r.get('/reports', async (req, res) => {
 r.get('/ai-logs', async (req, res) => {
   const rows = await many(
     `SELECT l.*, u.name AS user_name FROM ai_logs l LEFT JOIN users u ON u.id = l.user_id
-      WHERE ($1 = '' OR l.output->>'outcome' = $1) ORDER BY l.id DESC LIMIT 200`, [str(req.query.outcome, 20)]);
+      WHERE ($1 = '' OR l.output->>'outcome' = $1 OR ($1 = 'gap' AND l.output ? 'gap')) ORDER BY l.id DESC LIMIT 200`, [str(req.query.outcome, 20)]);
   res.json({ logs: rows });
 });
 

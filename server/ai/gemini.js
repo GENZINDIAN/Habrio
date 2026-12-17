@@ -45,30 +45,58 @@ async function endpoint() {
   return { url: `${API}/${model}:generateContent`, headers: { 'x-goog-api-key': config.geminiKey } };
 }
 
-const CALL_TIMEOUT_MS = 25000;
+// A healthy call takes 2–5 s. A stalled one is cut off early so the one retry still fits in the message's time budget.
+const CALL_TIMEOUT_MS = Number(process.env.AI_CALL_TIMEOUT_MS) || 15000;
+// Nine calls in ten answer within 4 s. One that has not answered by this time has usually stalled: a second one
+// starts alongside it and whichever answers first is used (the other is cancelled).
+const HEDGE_MS = Number(process.env.AI_HEDGE_MS) || 7000;
+const RETRYABLE = /error (429|5\d\d)|timeout|aborted|fetch failed|valid JSON|returned no text/i;
 
 /**
- * Ask Gemini for a JSON answer.
+ * Ask Gemini for a JSON answer. At most two attempts: a second one starts when the first fails quickly (overloaded
+ * model, rate limit, network hiccup, a half-finished answer) or has not answered after HEDGE_MS.
  * @param {{system: string, parts: Array<{text?: string, inlineData?: {mimeType: string, data: string}}>, temperature?: number, deadline?: number}} input
  *   deadline: time (ms since epoch) by which the whole answer must be back, so a resident never waits on a hung model
  * @returns {Promise<object>} parsed JSON
  */
 export async function callGeminiJSON(input) {
+  const cancel = new AbortController();
+  const timeLeft = () => (input.deadline ?? Infinity) - Date.now();
   try {
-    return await callOnce(input);
-  } catch (err) {
-    // One quick retry for the usual blips: overloaded model, rate limit, network hiccup, a half-finished answer
-    const timeLeft = (input.deadline ?? Infinity) - Date.now();
-    if (timeLeft < 6000 || !/error (429|5\d\d)|timeout|aborted|fetch failed|valid JSON|returned no text/i.test(err.message)) throw err;
-    await new Promise((r) => setTimeout(r, 700));
-    return callOnce(input);
+    return await new Promise((resolve, reject) => {
+      let running = 0;
+      let second = false;
+      let done = false;
+      let timer = null;
+      const finish = (fn, v) => { if (!done) { done = true; clearTimeout(timer); fn(v); } };
+      const attempt = () => {
+        running++;
+        callOnce({ ...input, signal: cancel.signal }).then((v) => finish(resolve, v), (err) => {
+          running--;
+          if (done) return;
+          if (!second && RETRYABLE.test(err.message) && timeLeft() >= 6000) {
+            second = true;
+            setTimeout(attempt, 700);
+          } else if (running === 0) finish(reject, err);
+        });
+      };
+      attempt();
+      timer = setTimeout(() => {
+        if (!done && !second && timeLeft() >= 6000) {
+          second = true;
+          attempt();
+        }
+      }, HEDGE_MS);
+    });
+  } finally {
+    cancel.abort(); // the attempt that lost, if one is still running
   }
 }
 
 // Routing and chatting do not need long reasoning: a minimal thinking level answers in a second or two instead of five to ten.
 let thinkingWorks = true;
 
-async function callOnce({ system, parts, temperature = 0.3, thinking = process.env.AI_THINKING || 'minimal', deadline }) {
+async function callOnce({ system, parts, temperature = 0.3, thinking = process.env.AI_THINKING || 'minimal', deadline, signal }) {
   const timeLeft = Math.min(CALL_TIMEOUT_MS, (deadline ?? Infinity) - Date.now());
   if (timeLeft < 1500) throw new Error('AI time budget for this message is used up');
   const { url, headers } = await endpoint();
@@ -80,7 +108,7 @@ async function callOnce({ system, parts, temperature = 0.3, thinking = process.e
       contents: [{ role: 'user', parts }],
       generationConfig: { responseMimeType: 'application/json', temperature, ...(thinking && thinkingWorks ? { thinkingConfig: { thinkingLevel: thinking } } : {}) },
     }),
-    signal: AbortSignal.timeout(timeLeft),
+    signal: signal ? AbortSignal.any([AbortSignal.timeout(timeLeft), signal]) : AbortSignal.timeout(timeLeft),
   });
   if (!res.ok) {
     const body = await res.text();
@@ -89,7 +117,7 @@ async function callOnce({ system, parts, temperature = 0.3, thinking = process.e
     // A model that does not know the thinking setting: stop sending it and try again plainly
     if (res.status === 400 && /thinking/i.test(msg) && thinkingWorks) {
       thinkingWorks = false;
-      return callOnce({ system, parts, temperature, thinking, deadline });
+      return callOnce({ system, parts, temperature, thinking, deadline, signal });
     }
     throw new Error(`Gemini error ${res.status}: ${msg}`);
   }

@@ -68,39 +68,43 @@ Never share the `.env` file or send it to anyone: it holds your key.
 ---
 
 ### Upgrading an existing install
-`npm run db:upgrade` applies new migrations and fills sample shop menus and new AI context sections. It is safe to repeat and keeps your data. Take a backup first (`pg_dump habrio_app > backup.sql`; for Supabase, `pg_dump "$DATABASE_URL" > backup.sql` or the dashboard's Database → Backups).
+`npm run db:upgrade` applies new migrations and fills sample shop menus, new AI context sections, the query categories' AI guidance, the updated mechanism texts and sample place price lists (only where still empty or unchanged). It is safe to repeat and keeps your data. Take a backup first (`pg_dump habrio_app > backup.sql`; for Supabase, `pg_dump "$DATABASE_URL" > backup.sql` or the dashboard's Database → Backups).
 
 ## The catalogue (edited in the admin dashboard)
 Three levels, all editable in the admin dashboard. The Excel master is no longer used.
-- **Query categories** (Admin → Query categories): the broad areas of household life (Maid & Cook, Repairs, Events…). The AI works out the area first. They are also the tiles on the resident home screen.
-- **Provider categories** (Admin → Provider categories & cards): who does the work (Plumber, Decorator, Chemist…). Each sits in one query category and is fulfilled by one mechanism. It has its services, example phrases (how residents ask for it), rules, AI guidance, pricing and booking card. A provider category is either offered (active, and switched on for the society in Admin → Societies) or not: there is no "phase 2".
+- **Query categories** (Admin → Query categories): the broad areas of household life (Maid & Cook, Repairs, Events…). There is no on/off: every message is welcome, and the AI places it in an area when it can. Each area has **guidance for the AI** (what residents usually ask, which question tells its provider categories apart, what advice to give), and two lists for needs no provider category covers: **Coming soon** ("need — what to do meanwhile") and **Not offered** ("need — where to go instead", e.g. another app). The areas are also the tiles on the resident home screen.
+- **Provider categories** (Admin → Provider categories & cards): who does the work (Plumber, Decorator, Chemist…). Each sits in one query category and is fulfilled by one mechanism. It has its services, example phrases (how residents ask for it), rules, AI guidance, pricing and booking card. A provider category is either offered (active, and switched on for the society in Admin → Societies) or not.
 - **Fulfilment mechanisms** (Admin → Fulfilment mechanisms): how it gets done. Each is built on one of the app's behaviours:
 
 | Behaviour | What the resident gets |
 |---|---|
-| Shop delivery | A card with a list, or a cart from a shop's menu. The Assistant confirms with the shop; the shop delivers. |
-| Nearby places (self-serve) | Verified places nearby, plus "a Habrio Assistant can do it for ₹50" (the fee is set on the mechanism) as a custom request. |
+| Shop delivery | The shop's **store**: its menu with prices, a cart that stays on the device, and checkout (slot, payment, a note for the shop). The order goes **straight to that shop** (assigned automatically). The Assistant confirms with the shop, marks items it cannot supply (the resident is told the new total), and marks it delivered. A list typed in the chat becomes a cart from the menu; a shop with no menu gets a list order. |
+| Nearby places (self-serve) | Verified places nearby with distance, timings and an optional **price list** (view only, no cart). Nothing is booked. If the resident asks Habrio to do it instead ("can someone get it done for me?"), it becomes a custom request in the chat. |
 | Live booking | A booking card to confirm; the Assistant assigns a vetted provider. |
-| Provider found on request | A request with the basics (decorators, photographers, movers…); the Assistant finds a provider within 1–2 days and sets up a meeting. |
-| Custom request | A brief for the Habrio team, only when an Assistant can really do it (nearby, legal, safe). Otherwise Habrio says so and helps another way. |
+| Provider found on request | A request with the basics (decorators, photographers, movers…); the Assistant finds a provider within 1–2 days and sets up a meeting. Themes, designs and menus are left for that meeting. |
+| Custom request | A plan for a Habrio Assistant, written by the AI from the chat, with the **service charge** when the mechanism's **pricing guide** covers it (otherwise the Assistant confirms it). Only when an Assistant can really do it (nearby, legal, safe). The Assistant calls if anything needs confirming, can revise the price (the resident accepts it again), and coordinates purchases on the way, paid at actual cost. |
 | Emergency | Emergency numbers and steps at once; the Assistant is alerted. |
 
-A mechanism's description, AI guidance, resident message, fee, response time and required card fields are yours to write. A new install starts from `db/seed/catalog.json`; refresh that file from your edited database with `npm run catalog:export`.
+A mechanism's description, AI guidance, resident message, fee, pricing guide, response time and required card fields are yours to write. A new install starts from `db/seed/catalog.json`; refresh that file from your edited database with `npm run catalog:export`.
 
 ## How the chat works
-1. **Understand (AI):** a natural conversation. Greetings and questions about Habrio ("what can you do?", "how much does it cost?") are answered from **Admin → AI context → About Habrio**. For a need, it works out the area, then the provider category. Until the provider category is clear it just talks: a broad need ("plan a birthday party") gets a helpful answer and what Habrio can do for it; when two providers fit differently (a maid for a few hours today, a regular maid, or a full-time maid through an agency) it asks one natural question with tappable options. No detail questions yet.
-2. **Concierge (AI):** once the provider category is known, it asks only what that category and its mechanism need, and fills the card. For a custom request it first judges whether an Assistant can really do it.
-3. **Rules (code, `server/ai/rules.js`):** only required fields are asked; an optional detail only within the first `ai_soft_questions` questions (default 1, 0 = never); at most `ai_max_questions` questions in total (default 4); `ai_confidence` (default 0.6) is how sure the provider category must be. Date, time, delivery slot and payment are pre-selected on the card and never asked. A field asked twice is dropped.
-4. **Exception agent (`server/ai/exception.js`):** if the conversation gets stuck (the same "which one?" question again, too many turns without a clear provider), it decides to route, ask once more, proceed, reply, or raise a custom request.
-5. **Keyword fallback** when the AI is off, failing, or out of time, using the provider categories' names, services and example phrases. All AI calls for one message share a budget (`AI_BUDGET_MS`, default 45000 ms; one call gives up after 25 s).
+Habrio talks like a person: **the resident types**, and under Habrio's question there may be a few **suggestion chips**, like the follow-ups under an answer in Claude or Gemini. They are optional (tap one, or just type) and appear only when they help answer the question asked: "Is it leaking from the spout or the base?" comes with **From the spout · From the base**; "Do you need someone every day or just today?" comes with chips that each lead to the right kind of help. A greeting or "what can you do?" gets a short summary of what Habrio does, with nothing to pick from. **The resident decides when the booking card appears.**
+
+**Several needs in one message** ("milk, eggs and fish", "my tap is leaking and I need a cook") are split by the AI into separate needs, each with its own provider category. Things to buy become **one cart per shop**, all shown at once (milk and eggs from the kirana store, fish from the meat shop), each reviewed and ordered on its own. Places to go are shown at once too. Anything that needs a conversation (a booking, a request, an errand) comes **one at a time**: Habrio says what it is doing first, and once that one's card is on screen (or booked) a **Next: a cook** chip takes up the next. A change ("also add bread") updates only that shop's cart; an emergency always comes first.
+1. **Understand (AI):** a natural conversation. Greetings and questions about Habrio are answered from **Admin → AI context → About Habrio**; a question about one service ("how much does a plumber charge?") is answered from its rate card. For a need, it works out the area, then the provider category, using the area's guidance. Until the provider category is clear it just talks: a broad need ("plan a birthday party") gets a helpful answer and what Habrio can do for it; when two providers fit differently it asks one natural question about their situation. A need no provider category covers is a **gap**: coming soon (with what to do meanwhile), not offered (with where to go instead), or an offer to arrange it as a custom request when an Assistant could do it. Gaps are listed in **Admin → AI decisions log → gaps**, a guide to what to add next.
+2. **Concierge (AI):** once the provider category is known, it says something useful (a likely cause, a safety tip, the price if asked) and then either asks one natural question, offers to go ahead ("Shall I book a plumber for this evening?"), or answers a side question. For shop items it matches the list against the partner shops' menus (the shops of that area are all included, so a list across shops is never lost).
+3. **Rules (code, `server/ai/rules.js`):** the card is shown only when the resident says yes to Habrio's offer, asks to go ahead in so many words ("book a plumber for tomorrow"), or taps the go-ahead chip (**Book now** while Habrio is still asking, **Yes, book it** when it offers). That chip appears only when it is **conclusive** that they want this provider category: the AI is 85%+ sure which one it is and reads that they want it done, not just asking a price or exploring ideas. Describing a problem is not a go-ahead. Suggested answers are checked in code (2 to 4 short phrases; "Other", "Book a service" and the like are dropped), and a card on screen never comes with answer chips. There is no hard question limit: after `ai_wrap_up_after` questions (default 4, Admin → AI context → Conversation pace) the AI is only nudged to offer. Loop guards: a field asked twice is dropped, the same question is never asked twice, and design questions are never asked for a provider found on request. `ai_confidence` (default 0.6) is how sure the provider category must be. Date, time, delivery slot and payment are pre-selected on the card.
+4. **Exception agent (`server/ai/exception.js`):** if the conversation gets stuck (the same "which one?" question again, too many turns without a clear provider), it decides to route, ask once more, offer to proceed, reply, or offer a custom request.
+5. **Keyword fallback** when the AI is off, failing, or out of time, using the provider categories' names, services and example phrases; it follows the same go-ahead rule. All AI calls for one message share a budget (`AI_BUDGET_MS`, default 45000 ms); a single call is cut off after `AI_CALL_TIMEOUT_MS` (default 15000 ms). A call that has not answered after `AI_HEDGE_MS` (default 7000 ms; nine in ten answer within 4 s) gets a second attempt alongside it, and the first answer wins.
 
 The card shows a read-only summary of what was understood; only missing required fields are inputs. **Emergencies** (fire, smoke, gas leak, medical, break-in) show real numbers from `server/lib/catalog.js` with no extra AI call and raise one urgent alert for the Assistant (at most once per 30 minutes per household), even without the AI and in the middle of another booking.
 
-Try it without the apps: `npm run chat:sim -- "I want to plan a birthday party" "#1"` (more arguments are replies, `#1` taps the first option, `--offline` for keyword mode). Check routing against every provider category's example phrases: `npm run eval:routing` (`-- --offline`, `-- --all`). Unit tests, no database or AI needed: `npm test`.
+Try it without the apps: `npm run chat:sim -- "my kitchen tap is leaking" "#1" "yes"` (each argument is the resident's next message; `#1`, `#2`… tap Habrio's chips; `--offline` for keyword mode). `npm run chat:sim -- "milk, eggs and fish"` shows a cart per shop. Check routing against every provider category's example phrases: `npm run eval:routing` (`-- --offline`, `-- --all`). Unit tests, no database or AI needed: `npm test`.
 
-## Categories, guided questions and shop menus
+## Categories, guided questions, shop menus and price lists
 - **Admin → Provider categories & cards:** each provider category has its booking card fields (with `kind`: detail, extra, when, card), pricing policy, clarifying questions, services and exclusions; a service inside it can have its own price and guidance.
-- **Admin → Providers & shops:** tag subcategories, write rules for the AI, and keep a shop's menu. Residents browse shops that have at least one item in stock.
+- **Admin → Providers & shops:** tag subcategories, write rules for the AI, and keep a shop's **store menu** (sections, items, a short description, unit, price, in stock). Residents browse shops that have at least one item in stock.
+- **Admin → Nearby places:** a place's optional **price list** (leave a price empty for "ask there").
 
 ## Part 2: Start Habrio (every time)
 
@@ -127,12 +131,14 @@ To sign up as a new resident, enter any other 10-digit number in the resident ap
 Each app keeps its own login, so open the three apps in three browser tabs and watch a request move between them.
 
 ### Try a full request (5 minutes)
-1. **Resident tab:** type "The shower mixer in my bathroom is leaking", or attach a photo. Habrio explains the likely fix and shows a pre-filled booking card. Fill the date and time, press **Confirm booking**.
+1. **Resident tab:** type "The shower mixer in my bathroom is leaking", or attach a photo. Habrio explains the likely fix and asks one question, with a few suggested answers as chips (and **Book now**, since a plumber is clearly what's needed). Tap an answer or type one, say yes to its offer, and the pre-filled booking card appears. Press **Confirm booking**.
 2. **Assistant tab:** the request is at the top of the queue with its SLA timer. Open it, press **Assign provider**, pick the plumber, then **Send job on WhatsApp** (opens WhatsApp with the job details), then move it to **In progress** and **Completed**.
 3. **Resident tab:** open My requests, rate the job.
-4. Now try "can someone get my shoes repaired by Friday?" (custom request): in the Assistant tab send a quote; in the resident tab accept it; then mark it Completed (delivered).
-5. Try "need printouts" (nearby places) and "who won the match?" (out of scope).
-6. **Admin tab:** see the numbers in Reports, change a category's booking card, or edit the AI context and try it in the test chat before publishing.
+4. **Groceries:** type "milk, eggs and fish". Habrio makes a cart from the kirana store (milk, eggs) and one from the meat and fish shop (fish); tap **Review cart and order** on each, then **Place order** (the store comes back to the chat). In the Assistant tab each order is already with its shop: **Adjust items** (untick one; the resident sees the new total), **Shop confirmed**, then **Delivered**.
+5. **Several things at once:** "my bathroom tap is leaking and I also need a cook". Habrio takes up the plumber first and says the cook comes next; once the booking card is up, tap **Next: a cook**.
+6. **Nearby places:** "where can I get a duplicate key made?" shows the key maker with its prices and one optional chip, **Get it done for me**. Tap it, answer, say yes: a custom request with its service charge. In the Assistant tab, **Revise price** if needed; the resident accepts it.
+7. Try "I need to book an LPG cylinder" (not offered: Habrio says where to go) and "who won the match?" (out of scope).
+8. **Admin tab:** see the numbers in Reports, edit an area's guidance in Query categories, or edit the AI context and try it in the test chat before publishing.
 
 ### Test on your phone
 With your Mac and phone on the same Wi-Fi, find your Mac's IP address (System Settings → Wi-Fi → Details, e.g. 192.168.1.20) and open `http://192.168.1.20:3001/resident` on the phone.
@@ -178,9 +184,11 @@ habrio-app/
     db.js               pg pool + many/one/tx helpers
     auth.js             JWT sessions, requireRole()
     ai/gemini.js        the only file that calls Gemini (swap provider here)
-    ai/router.js        conversation orchestrator (router -> concierge -> rules -> exception agent), logs to ai_logs
-    ai/rules.js prompts.js exception.js knowledge.js   rules, prompts, exception agent, catalogue loader
+    ai/router.js        conversation orchestrator (understand -> plan -> concierge -> rules -> exception agent), logs to ai_logs
+    ai/rules.js         the rules: when the card may appear (nextStep), suggestion chips, splitting several needs, loop guards, keyword fallback
+    ai/prompts.js exception.js knowledge.js   prompts, exception agent, catalogue/menu/price-list loaders
     lib/catalog.js      mechanism behaviours, time options, emergency numbers
+    lib/shop.js         shop stores, cart pricing, automatic shop assignment
     lib/requests.js     access checks, request detail, status changes + audit trail, premium suggestion
     routes/auth.js      OTP login, sign-up
     routes/resident.js  chat, raise/modify/cancel requests, quotes, rating, escalation
@@ -191,14 +199,15 @@ habrio-app/
   client/src/
     resident/  assistant/  admin/  shared/   one folder per app
   db/migrations/001_init.sql   schema (add 002_*.sql etc. for changes; never edit a migration that has run)
-  scripts/                     db-create, migrate, seed-catalog, catalog-export, seed, reset, check-ai, chat-sim, eval-routing
+  scripts/                     db-create, migrate, seed-catalog, catalog-export, seed, seed-v2, seed-v3, reset, check-ai, chat-sim, eval-routing
+  scripts/catalog-content.js   starting AI guidance for the 28 query categories, mechanism texts, sample price lists
   test/rules.test.js           unit tests for the chat rules (npm test)
 ```
 
 **Commands:** `npm run dev` (API on :3001 with auto-restart + Vite on :5173 with hot reload), `npm start` (build + serve on :3001), `npm test` (rule unit tests in `test/`), `npm run db:migrate`, `npm run db:seed`, `npm run db:reset`.
 
 **Design rules kept from the build plan:**
-- The AI only routes; it returns structured JSON (`outcome`, `category_id`, `card`, `place_ids`, `custom_brief`, `quick_replies`, `urgency`). `normalize()` checks every value against the database so the app only renders valid cards. A resident always confirms before a request is created.
+- The AI only routes and talks; it returns structured JSON (`outcome`, `category_id`, `card`, `place_ids`, `cart`, `custom_brief`, `price`, `quick_replies`, `actions`, `urgency`). The rules check every value against the database (cart items and prices always come from the shop's menu) so the app only renders valid cards. The card appears only on the resident's go-ahead, and a resident always confirms before a request is created.
 - Booking cards are data (`categories.card_schema`), edited in the admin card builder. Field types: text, textarea, number, date, choice, items, photo. A choice option `$subcategories` expands to the category's subcategories.
 - AI context is versioned (`ai_context_versions`: one draft, one published, the rest archived). The test chat runs a draft without publishing.
 - Every status change, assignment, note, quote, call and edit writes a row to `status_events` (the audit trail).

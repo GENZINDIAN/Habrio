@@ -10,11 +10,11 @@ export const DELIVERY_SLOTS = ['As soon as possible', 'Within 2 hours', 'This ev
  * decides what the resident sees in the chat and what kind of request is raised.
  */
 export const BEHAVIOURS = {
-  shop_delivery: { label: 'Shop delivery', outcome: 'service', explain: 'Booking card with a list or a cart from a shop menu; the shop delivers.' },
-  self_serve: { label: 'Nearby places (self-serve)', outcome: 'self_service', explain: 'Shows nearby places; the resident can ask an Assistant to do it for the fee.' },
+  shop_delivery: { label: 'Shop delivery', outcome: 'service', explain: 'A shop\'s store with a cart (or a list order); the order goes straight to the shop and the Assistant confirms it.' },
+  self_serve: { label: 'Nearby places (self-serve)', outcome: 'self_service', explain: 'Shows nearby places with their prices; nothing is booked. If the resident asks Habrio to do it instead, it becomes a custom request.' },
   live_booking: { label: 'Live booking', outcome: 'service', explain: 'Booking card the resident confirms; the Assistant assigns a provider.' },
   provider_request: { label: 'Provider found on request', outcome: 'service', explain: 'A request with the basics; the Assistant finds a provider within a day or two.' },
-  custom_request: { label: 'Custom request', outcome: 'custom', explain: 'A brief for the Habrio team; only when an Assistant can really do it.' },
+  custom_request: { label: 'Custom request', outcome: 'custom', explain: 'A plan for a Habrio Assistant, priced from the pricing guide when it can be; only when an Assistant can really do it.' },
   emergency: { label: 'Emergency', outcome: 'emergency', explain: 'Emergency numbers and steps at once; the Assistant is alerted.' },
 };
 

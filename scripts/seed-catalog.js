@@ -19,15 +19,15 @@ const json = (v) => JSON.stringify(v ?? []);
 await tx(async (c) => {
   const q = (sql, params) => c.query(sql, params).then((r) => r.rows);
   for (const m of data.mechanisms) {
-    await q(`INSERT INTO fulfilment_mechanisms (code, name, behaviour, description, resident_message, ai_guidance, required_fields, fee, fee_note, response_text, active, sort_order)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+    await q(`INSERT INTO fulfilment_mechanisms (code, name, behaviour, description, resident_message, ai_guidance, required_fields, fee, fee_note, response_text, active, sort_order, pricing_guide)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
              ON CONFLICT (code) DO UPDATE SET name=$2, behaviour=$3, description=$4, resident_message=$5, ai_guidance=$6, required_fields=$7, fee=$8, fee_note=$9,
-                                              response_text=$10, active=$11, sort_order=$12`,
-    [m.code, m.name, m.behaviour, m.description, m.resident_message, m.ai_guidance, json(m.required_fields), m.fee, m.fee_note, m.response_text, m.active, m.sort_order]);
+                                              response_text=$10, active=$11, sort_order=$12, pricing_guide=$13`,
+    [m.code, m.name, m.behaviour, m.description, m.resident_message, m.ai_guidance, json(m.required_fields), m.fee, m.fee_note, m.response_text, m.active, m.sort_order, m.pricing_guide || '']);
   }
   for (const qc of data.query_categories) {
-    await q(`INSERT INTO query_categories (code, name, icon, covers, life_area, active, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7)
-             ON CONFLICT (code) DO NOTHING`, [qc.code, qc.name, qc.icon, qc.covers, qc.life_area || '', qc.active !== false, qc.sort_order]);
+    await q(`INSERT INTO query_categories (code, name, icon, covers, life_area, ai_context, coming_soon, not_offered, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+             ON CONFLICT (code) DO NOTHING`, [qc.code, qc.name, qc.icon, qc.covers, qc.life_area || '', qc.ai_context || '', qc.coming_soon || '', qc.not_offered || '', qc.sort_order]);
   }
   for (const pc of data.categories) {
     const [row] = await q(

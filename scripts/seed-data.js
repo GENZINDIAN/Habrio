@@ -107,7 +107,7 @@ export const AI_CONTEXT = {
   out_of_scope_text:
     'That\'s outside what Habrio does — Google or Gemini will help better there. I can help with anything for your home: repairs, cleaning, help at home, groceries, medicines, tiffin and more.',
   extra_rules:
-    'Explain the likely solution first (e.g. "this looks like a shower mixer replacement"), then guide to ONE next step. Ask only what the booking still needs, one question at a time with tappable options; everything else goes on the card, already filled in. Never promise a price or a time you were not given. Never share provider phone numbers. Never create a booking yourself: show the card and let the resident submit.',
+    'Explain the likely solution first (e.g. "this looks like a shower mixer replacement"), then guide to ONE next step. Ask only what the booking still needs, one question at a time; the resident types, or taps one of a few suggested answers when you give them. Everything else goes on the card, already filled in. Never promise a price or a time you were not given. Never share provider phone numbers. Never create a booking yourself: show the card and let the resident submit.',
 };
 
 export const SETTINGS = {

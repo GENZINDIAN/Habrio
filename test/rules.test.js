@@ -5,7 +5,8 @@ import { TIME_WINDOWS, DELIVERY_SLOTS } from '../server/lib/catalog.js';
 import { outcomeFor, cardSchemaFor, mechanismOf } from '../server/ai/knowledge.js';
 import {
   matchOption, cleanCard, cardDefaults, limitsFrom, keywordCard, keywordRoute, routeCertainty, withoutQuestions, endWithQuestion, emergencySign, questionFor,
-  readTopic, assignPending, missingRequired, todayIST, stuckFields,
+  readTopic, assignPending, missingRequired, todayIST, stuckFields, isYes, saysGoAhead, nextStep, conclusive,
+  cleanSuggestions, splitPlan, similarText, transcript, claimsDone,
 } from '../server/ai/rules.js';
 
 // Booking cards as the catalogue holds them
@@ -92,12 +93,12 @@ test('a delivery goes as soon as possible and payment starts on cash on delivery
 // ---------------------------------------------------------------------------------------------------
 
 test('limits come from the settings and stay in range', () => {
-  assert.deepEqual(limitsFrom({}), { confidence: 0.6, gap: 0.15, maxQuestions: 4, softQuestions: 1, maxRouteQuestions: 3 });
-  const l = limitsFrom({ ai_confidence: 2, ai_max_questions: 0, ai_soft_questions: 0 });
+  assert.deepEqual(limitsFrom({}), { confidence: 0.6, gap: 0.15, wrapUpAfter: 4, maxRouteQuestions: 3 });
+  const l = limitsFrom({ ai_confidence: 2, ai_wrap_up_after: 0 });
   assert.equal(l.confidence, 0.95);
-  assert.equal(l.maxQuestions, 1);
-  assert.equal(l.softQuestions, 0, 'zero optional questions is allowed');
-  assert.equal(limitsFrom({ ai_max_questions: 'abc' }).maxQuestions, 4);
+  assert.equal(l.wrapUpAfter, 1);
+  assert.equal(limitsFrom({ ai_wrap_up_after: 'abc' }).wrapUpAfter, 4);
+  assert.equal(limitsFrom({ ai_max_questions: 6 }).wrapUpAfter, 6, 'the old setting still sets when the nudge starts');
 });
 
 test('a field asked twice without an answer is not asked again', () => {
@@ -110,6 +111,9 @@ test('a reply shown with a card asks nothing; a reply that asks ends with the qu
   assert.equal(endWithQuestion('Where is it leaking?', 'Where is it leaking?'), 'Where is it leaking?');
   const ask = 'I can get these from the chemist. Please send me the list of medicines or a photo of the prescription.';
   assert.equal(endWithQuestion(ask, 'Please send the medicine list or a photo of your prescription.'), ask, 'never asks the same thing twice');
+  const party = 'Happy birthday to her! We can help with balloon decoration, a custom cake, catering and a photographer.';
+  assert.equal(endWithQuestion(party, 'Which of these would you like help with: decoration, a cake, catering or a photographer?'),
+    `${party} Which of these would you like help with: decoration, a cake, catering or a photographer?`, 'a statement with the same words does not ask it');
 });
 
 test('the keyword fallback does not read "know" as "now"', () => {
@@ -182,6 +186,14 @@ test('the keyword fallback finds the plumber for a leaking tap', () => {
   assert.equal(k.status, 'resolved');
   assert.equal(k.top.pc.code, 'PC005');
   assert.equal(keywordRoute('hello there', fakeCatalog()).status, 'none');
+  // A leak is not offered as a gas emergency; real emergency words still are (next test)
+  assert.ok(!keywordRoute('tap leaking from the base', fakeCatalog()).candidates.some((c) => c.pc.code === 'PC103'));
+  // "groceries" and "medicines" are read like "grocery" and "medicine"
+  assert.equal(keywordRoute('need medicines', fakeCatalog()).top?.pc.code, 'PC037');
+  // Naming the provider beats where the job is: an electrician for the kitchen, even if "kitchen" says plumber
+  const named = keywordRoute('I need an electrician in the kitchen, near the tap', fakeCatalog());
+  assert.equal(named.top.pc.code, 'PC006');
+  assert.equal(named.status, 'resolved');
 });
 
 test('without the AI, an emergency still goes straight to the emergency route', () => {
@@ -243,4 +255,172 @@ test('a new topic starts after a request is raised, or where the resident change
 
   const moved = readTopic([...history, me('actually, a cook'), ai({ new_topic: true, route: null, pending: { kind: 'route', options: [] } })]);
   assert.deepEqual(moved.said, ['actually, a cook']);
+});
+
+// ---------------------------------------------------------------------------------------------------
+// The resident decides when the card appears
+// ---------------------------------------------------------------------------------------------------
+
+test('a plain yes to the offer is a yes; a question or a "but" is not', () => {
+  for (const t of ['yes', 'Yes please', 'ok book it', 'haan', 'sure, go ahead', 'Yep', 'theek hai']) assert.ok(isYes(t), t);
+  for (const t of ['yes but how much?', 'no', 'not now', 'ok wait', 'what time will he come?', 'yes, but tomorrow instead', 'Hmm let me think about it']) assert.ok(!isYes(t), t);
+});
+
+test('describing a problem is not a go-ahead; asking for someone is', () => {
+  assert.ok(!saysGoAhead('my kitchen tap is leaking'));
+  assert.ok(!saysGoAhead('I need a part-time maid'));
+  assert.ok(saysGoAhead('Book a plumber for tomorrow morning'));
+  assert.ok(saysGoAhead('please send someone, water is everywhere'));
+  assert.ok(saysGoAhead('need an electrician right now'));
+});
+
+test('the card never appears before the resident is ready', () => {
+  // First message, the AI wants the card: an offer instead
+  assert.equal(nextStep({ ai: 'card', goAhead: true, firstTurn: true, text: 'my kitchen tap is leaking from the base' }), 'offer');
+  // First message that asks for it in so many words: the card
+  assert.equal(nextStep({ ai: 'card', goAhead: true, firstTurn: true, text: 'book a plumber for my leaking tap' }), 'card');
+  // Later in the conversation the AI reads the go-ahead ("yes, go on then")
+  assert.equal(nextStep({ ai: 'card', goAhead: true, firstTurn: false, text: 'go on then' }), 'card');
+  // The AI says card but read no go-ahead: offer
+  assert.equal(nextStep({ ai: 'card', goAhead: false, firstTurn: false, text: 'at the base' }), 'offer');
+  // The button or a yes to the offer always shows it
+  assert.equal(nextStep({ ai: 'ask', consent: true }), 'card');
+  // A usable question is asked; an unusable one becomes an offer
+  assert.equal(nextStep({ ai: 'ask', canAsk: true }), 'ask');
+  assert.equal(nextStep({ ai: 'ask', canAsk: false }), 'offer');
+  assert.equal(nextStep({ ai: 'chat' }), 'chat');
+  // Once the card is up: re-shown only when something changed
+  assert.equal(nextStep({ ai: 'card', cardShown: true, changed: false }), 'chat');
+  assert.equal(nextStep({ ai: 'card', cardShown: true, changed: true }), 'card');
+});
+
+test('a custom request accepted in the chat carries on as one', () => {
+  const ai = (payload, outcome = 'follow_up') => ({ sender: 'ai', body: '…', ai_outcome: outcome, ai_payload: payload });
+  const me = (body) => ({ sender: 'resident', body, attachments: [] });
+  const t = readTopic([me('duplicate key'), ai({ route: { pc: 9 }, places: [{ id: 7 }] }, 'self_service'), me('can someone get it done for me?'),
+    ai({ route: { pc: 9 }, fulfil: 'custom', pending: { kind: 'offer' } })]);
+  assert.equal(t.fulfil, 'custom');
+  assert.equal(t.pending.kind, 'offer');
+  assert.equal(t.shown.places[0].id, 7, 'the places shown stay on screen');
+});
+
+test('a tapped button is not something the resident said', () => {
+  const ai = (payload, outcome = 'follow_up') => ({ sender: 'ai', body: '…', ai_outcome: outcome, ai_payload: payload });
+  const me = (body) => ({ sender: 'resident', body, attachments: [] });
+  const t = readTopic([me('my kitchen tap is leaking'), ai({ route: { pc: 2 }, actions: [{ label: 'Book now', kind: 'card' }] }), me('Book now')]);
+  assert.deepEqual(t.said, ['my kitchen tap is leaking'], '"Book now" is a button, not "now" as in urgent');
+  const typed = readTopic([me('my kitchen tap is leaking'), ai({ route: { pc: 2 }, actions: [] }), me('book it now please')]);
+  assert.deepEqual(typed.said, ['my kitchen tap is leaking', 'book it now please'], 'typed words always count');
+});
+
+test('the button to book shows only when it is conclusive that the resident wants this provider', () => {
+  assert.ok(conclusive({ confidence: 0.95, intent: 'needs_this_service' }), 'a leaking tap: plumber, and they want it fixed');
+  assert.ok(conclusive({ confidence: 1, intent: 'needs_this_service' }), 'picked on a home-screen tile');
+  assert.ok(!conclusive({ confidence: 0.95, intent: 'asking' }), 'only asked the price');
+  assert.ok(!conclusive({ confidence: 0.95, intent: 'exploring' }), 'still working out what they want');
+  assert.ok(!conclusive({ confidence: 0.7, intent: 'needs_this_service' }), 'not sure enough which provider it is');
+  assert.ok(!conclusive({ confidence: 0.95 }), 'no reading of intent (AI off): no button, they say yes in words');
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Suggestion chips: optional answers under Habrio's question, like the follow-ups in Claude or Gemini
+// ---------------------------------------------------------------------------------------------------
+
+test('suggested answers are short, useful and few; empty or pushy ones are dropped', () => {
+  const pcs = new Set(['PC001', 'PC002', 'PC004']);
+  const chips = cleanSuggestions([{ label: 'A few hours today', pc: 'PC001' }, { label: '• Someone every day.', pc: 'PC002' }, { label: 'Other' }, { label: 'Full-time or live-in', pc: 'PC999' }, 'someone every day'],
+    { validPc: (c) => pcs.has(c) });
+  assert.deepEqual(chips, [
+    { label: 'A few hours today', kind: 'say', pc: 'PC001' },
+    { label: 'Someone every day', kind: 'say', pc: 'PC002' },
+    { label: 'Full-time or live-in', kind: 'say' },
+  ], 'bullets and full stops go, "Other" goes, a duplicate goes, an unknown provider category is dropped from the chip');
+  assert.deepEqual(cleanSuggestions(['Book a service', 'Repair something', 'Something else']), [], 'generic actions are not answers');
+  assert.deepEqual(cleanSuggestions(['Yes, please']), [], 'one chip is a nudge, not a choice');
+  assert.equal(cleanSuggestions(['a', 'b', 'c', 'd', 'e', 'f']).length, 4, 'at most four');
+  assert.deepEqual(cleanSuggestions(['2 kg', '1 kg']).map((c) => c.label), ['2 kg', '1 kg'], 'quantities keep their numbers');
+  assert.deepEqual(cleanSuggestions(['Could you please tell me exactly where the leak is coming from', 'At the base']), [], 'a sentence is not a chip');
+});
+
+test('a tapped answer counts as the resident\'s words; a tapped go-ahead does not', () => {
+  const ai = (payload, outcome = 'follow_up') => ({ sender: 'ai', body: '…', ai_outcome: outcome, ai_payload: payload });
+  const me = (body) => ({ sender: 'resident', body, attachments: [] });
+  const chips = [{ label: 'At the base', kind: 'say' }, { label: 'From the spout', kind: 'say' }, { label: 'Book now', kind: 'card' }];
+  const answered = readTopic([me('my kitchen tap is leaking'), ai({ route: { pc: 2 }, suggestions: chips }), me('At the base')]);
+  assert.deepEqual(answered.said, ['my kitchen tap is leaking', 'At the base'], 'the answer chip is what they would have typed');
+  const went = readTopic([me('my kitchen tap is leaking'), ai({ route: { pc: 2 }, suggestions: chips }), me('Book now')]);
+  assert.deepEqual(went.said, ['my kitchen tap is leaking'], '"Book now" is a go-ahead, not "now" as in urgent');
+  const t = transcript([me('my kitchen tap is leaking'), ai({ route: { pc: 2, pc_code: 'PC005', pc_name: 'Plumber' }, suggestions: chips }), me('Book now')]);
+  assert.match(t, /chips offered=\["At the base","From the spout","Book now"\]/);
+  assert.match(t, /Resident: \(tapped "Book now"\)/);
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Several needs in one message
+// ---------------------------------------------------------------------------------------------------
+
+test('several needs: shop items for any number of shops go together, places too, conversations one at a time', () => {
+  const kinds = {
+    PC025: { behaviour: 'shop_delivery', offered: true, menu: true }, // kirana, with a store
+    PC028: { behaviour: 'shop_delivery', offered: true, menu: true }, // meat and fish, with a store
+    PC038: { behaviour: 'shop_delivery', offered: true, menu: false }, // hardware: no store menu yet
+    PC009: { behaviour: 'self_serve', offered: true, menu: false }, // key maker nearby
+    PC005: { behaviour: 'live_booking', offered: true, menu: false }, // plumber
+    PC003: { behaviour: 'live_booking', offered: true, menu: false }, // cook
+    PC103: { behaviour: 'emergency', offered: true, menu: false },
+  };
+  const info = (pc) => kinds[pc];
+  const milk = { pc: 'PC025', items: ['milk', 'eggs'] };
+  const fish = { pc: 'PC028', items: ['fish'] };
+  const shopping = splitPlan([milk, fish], info);
+  assert.deepEqual(shopping.basket, [milk, fish], '"milk, eggs and fish": a cart from each shop, both at once');
+  assert.deepEqual(shopping.talk, []);
+
+  const mixed = splitPlan([{ pc: 'PC005', summary: 'tap leaking' }, milk, { pc: 'PC009', summary: 'duplicate key' }, { pc: 'PC003', summary: 'a cook' }], info);
+  assert.deepEqual(mixed.basket, [milk]);
+  assert.deepEqual(mixed.places.map((n) => n.pc), ['PC009'], 'the places are shown at once: nothing to ask');
+  assert.deepEqual(mixed.talk.map((n) => n.pc), ['PC005', 'PC003'], 'bookings come one at a time, in the order they were said');
+
+  const noMenu = splitPlan([{ pc: 'PC038', items: ['bulbs'] }, { pc: 'PC025', summary: 'groceries' }], info);
+  assert.deepEqual(noMenu.basket, [], 'a shop without a store menu, or a shop need with no items named, needs a conversation');
+  assert.deepEqual(noMenu.talk.map((n) => n.pc), ['PC038', 'PC025']);
+
+  const fire = splitPlan([milk, { pc: 'PC103', summary: 'gas smell' }], info);
+  assert.equal(fire.emergency.pc, 'PC103', 'an emergency comes before everything else');
+});
+
+test('the needs still to come outlive a raised request; each card knows its need', () => {
+  const ai = (payload, outcome = 'follow_up') => ({ sender: 'ai', body: '…', ai_outcome: outcome, ai_payload: payload });
+  const me = (body) => ({ sender: 'resident', body, attachments: [] });
+  const queue = [{ id: 'n2', summary: 'a cook', pc: 'PC003' }];
+  const cart = { shop: { id: 15, name: 'Kirana' }, lines: [{ id: 5, qty: 1 }], not_found: [] };
+  const history = [
+    me('milk, and my tap is leaking, and I need a cook'),
+    ai({ route: { pc: 25 }, cart, need: { id: 'b1', plan: true }, queue, basket: ['PC025', 'PC028'] }, 'cart'),
+    ai({ route: { pc: 5 }, need: { id: 'n1', plan: true }, queue }, 'service'),
+    { sender: 'system', body: 'Booking HB-1002 created', request_id: 2 },
+  ];
+  const after = readTopic(history);
+  assert.deepEqual(after.queue, queue, 'the cook is still waiting after the plumber is booked');
+  assert.equal(after.draft, null, 'the booked plumber is not the topic any more');
+  const during = readTopic(history.slice(0, 3));
+  assert.equal(during.need.id, 'n1');
+  assert.deepEqual(during.carts, { 15: cart }, 'the cart shown for each shop, to tell what changed');
+  assert.deepEqual(readTopic(history.slice(0, 2)).basket, ['PC025', 'PC028'], 'a follow-up to the carts goes back to all of their shops');
+});
+
+test('two descriptions of the same need are told apart from two needs', () => {
+  assert.ok(similarText('a cook', 'need a cook for lunch'));
+  assert.ok(!similarText('milk and eggs', 'eggs and fish'));
+  assert.ok(!similarText('kitchen tap leaking', 'kitchen light not working'));
+  assert.ok(!similarText('', 'a cook'));
+});
+
+test('Habrio never says something is booked or sent before the resident confirms it on the card', () => {
+  for (const t of ['Awesome, I\'ve sent this to our team.', 'Your plumber has been booked!', 'Done, I have booked it for 5 pm.', 'The plumber is on his way.', 'Your order is placed.']) {
+    assert.ok(claimsDone(t), t);
+  }
+  for (const t of ['Here is your booking. Please check it and confirm.', 'I am setting up the plumber booking for you now.', 'Once it is confirmed, the plumber will be assigned shortly.', 'Shall I book it?']) {
+    assert.ok(!claimsDone(t), t);
+  }
 });

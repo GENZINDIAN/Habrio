@@ -116,12 +116,22 @@ function RequestDetail() {
         </div>
       )}
 
+      {r.order_items?.length > 0 && <OrderLines r={r} />}
+
+      {r.type === 'custom' && r.quote_source === 'ai' && r.quote_status === 'accepted' && (
+        <div className="panel">
+          <div className="muted small">Service charge (agreed in the chat)</div>
+          <b>{rupees(r.quote_premium)}</b>{r.quote_note ? <span className="muted small"> · {r.quote_note.replace(/^Shown in the chat: /, '')}</span> : null}
+          <p className="muted small">Anything bought on the way is paid at actual cost; the Assistant coordinates it with you.</p>
+        </div>
+      )}
+
       {r.quote_status === 'sent' && (
         <div className="panel attention-panel">
-          <b>Quote from the Habrio team</b>
-          <p>Expected cost {rupees(r.quote_cost)} + Habrio premium {rupees(r.quote_premium)}</p>
+          <b>{r.quote_source === 'assistant' && r.events?.some((e) => /Revised quote/.test(e.note)) ? 'Revised price from your Habrio Assistant' : 'Quote from the Habrio team'}</b>
+          <p>{Number(r.quote_cost) > 0 ? `Expected cost ${rupees(r.quote_cost)} + ` : ''}Habrio service charge {rupees(r.quote_premium)}</p>
           {r.quote_note && <p className="muted">{r.quote_note}</p>}
-          <p className="muted small">The premium is charged only if the team delivers.</p>
+          <p className="muted small">The service charge is paid only if it is done.</p>
           <div className="row">
             <button className="btn primary" disabled={busy} onClick={() => act(() => client.post(`/resident/requests/${r.id}/quote`, { accept: true }), 'Quote accepted')}>Accept</button>
             <button className="btn ghost" disabled={busy} onClick={() => act(() => client.post(`/resident/requests/${r.id}/quote`, { accept: false }), 'Quote declined')}>No thanks</button>
@@ -136,6 +146,8 @@ function RequestDetail() {
       <div className="panel">
         {r.type === 'custom'
           ? <><div className="muted small">Your request</div><p>{r.ai_brief}</p></>
+          : r.order_items?.length > 0
+            ? <CardValues schema={r.card_schema || []} data={withoutItems(r.card_data, r.card_schema)} />
           : editing
             ? <>
                 <CardForm schema={r.card_schema || []} value={editing} onChange={setEditing} client={client} />
@@ -186,6 +198,29 @@ function RequestDetail() {
           }}>Send</button>
         </Modal>
       )}
+    </div>
+  );
+}
+
+/** The card's other details (slot, payment): the items themselves are shown as the order. */
+const withoutItems = (data = {}, schema = []) => Object.fromEntries(Object.entries(data || {})
+  .filter(([k]) => k !== 'items' && schema.find((f) => f.key === k)?.type !== 'items'));
+
+/** A delivery order: what was ordered, at what price, and anything the shop could not supply. */
+function OrderLines({ r }) {
+  const total = r.order_items.filter((l) => !l.unavailable).reduce((t, l) => t + Number(l.price) * l.qty, 0);
+  return (
+    <div className="panel">
+      <div className="muted small">Your order{r.provider_name ? ` · ${r.provider_name}` : ''}</div>
+      {r.order_items.map((l) => (
+        <div key={l.id} className={`row between order-line${l.unavailable ? ' off' : ''}`}>
+          <span>{l.qty} × {l.name} <span className="muted small">{l.unit}{l.unavailable ? ' · not available' : ''}</span></span>
+          <span>{rupees(Number(l.price) * l.qty)}</span>
+        </div>
+      ))}
+      <div className="row between"><b>Item total</b><b>{rupees(total)}</b></div>
+      {r.order_note && <p className="muted small">Your note for the shop: {r.order_note}</p>}
+      <p className="muted small">{r.status === 'assigned' ? 'Sent to the shop. Your Habrio Assistant is confirming the items with them.' : r.status === 'in_progress' ? 'The shop has confirmed your order.' : ''}</p>
     </div>
   );
 }

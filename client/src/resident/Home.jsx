@@ -89,8 +89,7 @@ export default function Home() {
       {picking && (
         <Sheet title={`${picking.icon} ${picking.name}`} onClose={() => setPicking(null)}>
           <Options options={picking.types.map((t) => ({ label: t.name, code: t.code }))}
-            onPick={(label) => { const pc = picking.types.find((t) => t.name === label)?.code; setPicking(null); start(label, [], pc ? { pc } : undefined); }}
-            onType={() => setPicking(null)} />
+            onPick={(label) => { const pc = picking.types.find((t) => t.name === label)?.code; setPicking(null); start(label, [], pc ? { pc } : undefined); }} />
         </Sheet>
       )}
     </div>

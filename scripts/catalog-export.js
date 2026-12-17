@@ -6,8 +6,8 @@ import path from 'node:path';
 import { ROOT } from '../server/config.js';
 import { pool, many } from '../server/db.js';
 
-const qcs = await many('SELECT code, name, icon, covers, life_area, active, sort_order FROM query_categories ORDER BY sort_order, code');
-const mechanisms = await many(`SELECT code, name, behaviour, description, resident_message, ai_guidance, required_fields, fee, fee_note, response_text, active, sort_order
+const qcs = await many('SELECT code, name, icon, covers, life_area, ai_context, coming_soon, not_offered, sort_order FROM query_categories ORDER BY sort_order, code');
+const mechanisms = await many(`SELECT code, name, behaviour, description, resident_message, ai_guidance, pricing_guide, required_fields, fee, fee_note, response_text, active, sort_order
                                  FROM fulfilment_mechanisms ORDER BY sort_order, code`);
 const categories = await many(
   `SELECT c.code, c.name, c.icon, c.track, c.qc_code, c.mechanism, c.description, c.example_phrases, c.sla_minutes, c.sla_target, c.provider_type,

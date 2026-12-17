@@ -15,7 +15,7 @@ export default function Mechanisms() {
   if (loading) return <Loading />;
   if (error) return <ErrorNote error={error} />;
   const current = selected === 'new'
-    ? { name: '', behaviour: 'live_booking', description: '', resident_message: '', ai_guidance: '', required_fields: [], fee: '', fee_note: '', response_text: '', active: true, sort_order: data.mechanisms.length + 1, categories: [] }
+    ? { name: '', behaviour: 'live_booking', description: '', resident_message: '', ai_guidance: '', pricing_guide: '', required_fields: [], fee: '', fee_note: '', response_text: '', active: true, sort_order: data.mechanisms.length + 1, categories: [] }
     : data.mechanisms.find((m) => m.code === selected);
   return (
     <div>
@@ -31,7 +31,7 @@ export default function Mechanisms() {
             <tr key={m.code} className={selected === m.code ? 'selected' : ''}>
               <td><b>{m.name}</b>{m.active ? '' : ' (off)'}<div className="muted small">{m.response_text}</div></td>
               <td className="small">{data.behaviours[m.behaviour]?.label}<div className="muted small">{data.behaviours[m.behaviour]?.explain}</div></td>
-              <td className="small">{m.fee !== null ? `₹${Number(m.fee)}` : '–'}{m.fee_note && <div className="muted small">{m.fee_note}</div>}</td>
+              <td className="small">{m.fee !== null ? `₹${Number(m.fee)}` : m.pricing_guide ? 'Priced by the AI from the guide' : '–'}{m.fee_note && <div className="muted small">{m.fee_note}</div>}</td>
               <td className="small">{m.category_count}</td>
               <td><button className="btn ghost small" onClick={() => setSelected(m.code)}>Edit</button></td>
             </tr>
@@ -69,8 +69,13 @@ function MechanismEditor({ initial, behaviours, onSaved }) {
       <Input form={form} setForm={setForm} k="description" label="How it works (the AI and the team read this)" type="textarea" rows={4} />
       <Input form={form} setForm={setForm} k="ai_guidance" label="Guidance for the AI: what to ask, what not to promise, when it is not possible" type="textarea" rows={4} />
       <Input form={form} setForm={setForm} k="resident_message" label="Message the resident sees on the card or offer" type="textarea" rows={2} />
+      {form.behaviour === 'custom_request' || form.pricing_guide ? (
+        <Input form={form} setForm={setForm} k="pricing_guide" type="textarea" rows={6}
+          label='Pricing guide: the service charge the AI may set in the chat, one line per case (e.g. "Errand within 2 km, under an hour: ₹50"). Add a line saying when to leave the price to the Assistant. Also used when a resident asks an Assistant to do a self-serve errand.' />
+      ) : null}
+      {form.behaviour === 'self_serve' && <p className="muted small">Self-serve only shows places. When a resident asks a Habrio Assistant to do it instead, the chat turns it into a custom request, priced from the custom request pricing guide.</p>}
       <div className="row">
-        <Input form={form} setForm={setForm} k="fee" label="Habrio fee (₹, leave empty if none)" type="number" />
+        <Input form={form} setForm={setForm} k="fee" label="Fixed Habrio fee (₹, leave empty if none)" type="number" />
         <Input form={form} setForm={setForm} k="fee_note" label="Fee note (e.g. Assistant runs the errand for you)" />
         <Input form={form} setForm={setForm} k="response_text" label="Response time shown (e.g. Options within 1–2 days)" />
       </div>

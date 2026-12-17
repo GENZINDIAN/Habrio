@@ -65,21 +65,14 @@ export default function AssistantRequest() {
       </div>
 
       {r.handover && <Handover h={r.handover} />}
-      {r.order_items?.length > 0 && (
-        <div className="panel">
-          <div className="muted small">Order from the shop menu{r.preferred_provider_name ? ` · resident chose ${r.preferred_provider_name}` : ''}</div>
-          {r.order_items.map((l) => <div key={l.id} className="row between"><span>{l.qty} × {l.name} <span className="muted small">{l.unit}</span></span><span>{rupees(l.price * l.qty)}</span></div>)}
-          <div className="row between"><b>Item total</b><b>{rupees(r.order_items.reduce((t, l) => t + l.price * l.qty, 0))}</b></div>
-          {!closed && r.assigned_provider_id !== r.preferred_provider_id && r.preferred_provider_id && (
-            <button className="btn primary small" disabled={busy} onClick={() => act(() => client.post(`/assistant/requests/${r.id}/assign`, { providerId: r.preferred_provider_id }), 'Assigned')}>Assign {r.preferred_provider_name}</button>
-          )}
-        </div>
-      )}
+      {r.order_items?.length > 0 && <OrderPanel r={r} client={client} act={act} busy={busy} closed={closed} onDelivered={() => setStatusTo('completed')} />}
       {r.ai_brief && <div className="panel"><div className="muted small">{r.type === 'custom' ? 'Brief confirmed by the resident' : 'Habrio AI note'}</div><p>{r.ai_brief}</p></div>}
       {(Object.keys(r.card_data || {}).length > 0 || r.photos?.length > 0) && (
         <div className="panel">
           <div className="muted small">Booking card</div>
-          <CardValues schema={r.card_schema} data={r.card_data} />
+          <CardValues schema={r.card_schema} data={r.order_items?.length
+            ? Object.fromEntries(Object.entries(r.card_data || {}).filter(([k]) => k !== 'items' && (r.card_schema || []).find((f) => f.key === k)?.type !== 'items'))
+            : r.card_data} />
           <Photos urls={r.photos} />
         </div>
       )}
@@ -199,6 +192,7 @@ function Handover({ h }) {
       <p><b>{h.summary}</b></p>
       {h.timing && <div>When: {h.timing}</div>}
       {h.budget && <div>Budget: {h.budget}</div>}
+      {h.price && <div>{h.price}</div>}
       {list('Details', h.details)}
       {list('Confirm with the resident', h.open_questions)}
       {list('Suggested next steps', h.next_actions)}
@@ -248,7 +242,8 @@ function AssignModal({ r, client, onClose, onDone }) {
 
 function StatusModal({ r, to, client, onClose, onDone }) {
   const [note, setNote] = useState('');
-  const [cash, setCash] = useState('');
+  const orderTotal = (r.order_items || []).filter((l) => !l.unavailable).reduce((t, l) => t + Number(l.price) * l.qty, 0);
+  const [cash, setCash] = useState(to === 'completed' && orderTotal ? String(orderTotal) : '');
   const [busy, run] = useAction();
   const needsReason = to === 'cancelled';
   return (
@@ -282,28 +277,34 @@ function CustomPanel({ r, client, act, busy }) {
     return () => clearTimeout(t);
   }, [cost, client, r.id]);
 
+  const [revising, setRevising] = useState(false);
+  const fromChat = r.quote_source === 'ai' && r.quote_status === 'accepted';
   if (['completed', 'declined', 'cancelled'].includes(r.status)) {
     return r.quote_status !== 'none' ? (
-      <div className="panel"><div className="muted small">Quote</div>{rupees(r.quote_cost)} + premium {rupees(r.quote_premium)} · {r.quote_status}</div>
+      <div className="panel"><div className="muted small">Price</div>{Number(r.quote_cost) > 0 ? `${rupees(r.quote_cost)} + ` : ''}service charge {rupees(r.quote_premium)} · {fromChat ? 'agreed in the chat' : r.quote_status}</div>
     ) : null;
   }
   return (
     <div className="panel custom-panel">
       <b>Custom request</b>
-      {r.quote_status === 'sent' && <p className="attention">Quote sent: waiting for the resident ({rupees(r.quote_cost)} + {rupees(r.quote_premium)})</p>}
-      {r.quote_status === 'accepted' && <p className="ok-note">Resident accepted {rupees(r.quote_cost)} + {rupees(r.quote_premium)}. Solve it, then mark Completed (delivered).</p>}
-      {r.quote_status === 'rejected' && <p className="muted">Resident rejected the quote.</p>}
-      {r.quote_status === 'none' ? (
+      {fromChat && (
+        <p className="ok-note">Service charge {rupees(r.quote_premium)} agreed in the chat ({(r.quote_note || '').replace(/^Shown in the chat: /, '')}). Purchases on the way are paid at actual cost: coordinate them with the resident. Call them if anything needs confirming, then get it done.</p>
+      )}
+      {r.quote_status === 'sent' && <p className="attention">Price sent: waiting for the resident ({Number(r.quote_cost) > 0 ? `${rupees(r.quote_cost)} + ` : ''}{rupees(r.quote_premium)})</p>}
+      {r.quote_status === 'accepted' && !fromChat && <p className="ok-note">Resident accepted {Number(r.quote_cost) > 0 ? `${rupees(r.quote_cost)} + ` : ''}{rupees(r.quote_premium)}. Get it done, then mark Completed.</p>}
+      {r.quote_status === 'rejected' && <p className="muted">Resident rejected the price.</p>}
+      {fromChat && !revising && <button className="btn ghost small" onClick={() => setRevising(true)}>Revise price</button>}
+      {r.quote_status === 'none' || (fromChat && revising) ? (
         <>
           <div className="row">
-            <label className="field"><span>Expected cost (₹)</span><input inputMode="numeric" value={cost} onChange={(e) => setCost(e.target.value)} /></label>
-            <label className="field"><span>Habrio premium (₹)</span><input inputMode="numeric" value={premium} onChange={(e) => setPremium(e.target.value)} /></label>
+            <label className="field"><span>Expected purchase cost (₹, 0 if none)</span><input inputMode="numeric" value={cost} onChange={(e) => setCost(e.target.value)} /></label>
+            <label className="field"><span>Habrio service charge (₹)</span><input inputMode="numeric" value={premium} onChange={(e) => setPremium(e.target.value)} /></label>
           </div>
           {suggest?.rule && <p className="muted small">Suggested premium: {rupees(suggest.premium)} ({suggest.rule.name}) <button className="btn link small" onClick={() => setPremium(suggest.premium)}>Use</button></p>}
           <label className="field"><span>Note for the resident</span><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="What we'll do and by when" /></label>
           <div className="row wrap">
-            <button className="btn primary" disabled={busy || cost === '' || premium === ''} onClick={() => act(() => client.post(`/assistant/requests/${r.id}/quote`, { cost, premium, note }), 'Quote sent')}>Send quote</button>
-            <button className="btn ghost" disabled={busy} onClick={() => act(() => client.post(`/assistant/requests/${r.id}/feasibility`, { feasible: true }), 'Marked feasible')}>Mark feasible</button>
+            <button className="btn primary" disabled={busy || cost === '' || premium === ''} onClick={() => act(() => client.post(`/assistant/requests/${r.id}/quote`, { cost, premium, note }), 'Price sent to the resident')}>{fromChat ? 'Send revised price' : 'Send price'}</button>
+            {!fromChat && <button className="btn ghost" disabled={busy} onClick={() => act(() => client.post(`/assistant/requests/${r.id}/feasibility`, { feasible: true }), 'Marked feasible')}>Mark feasible</button>}
           </div>
           <div className="row">
             <input placeholder="Reason it's not feasible (shown to resident)" value={declineReason} onChange={(e) => setDeclineReason(e.target.value)} />
@@ -311,6 +312,65 @@ function CustomPanel({ r, client, act, busy }) {
           </div>
         </>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * A delivery order. It went straight to the shop; the Assistant confirms it with them, adjusts anything they
+ * cannot supply (the resident is told, with the new total), and marks it delivered.
+ */
+function OrderPanel({ r, client, act, busy, closed, onDelivered }) {
+  const [editing, setEditing] = useState(null);
+  const [note, setNote] = useState('');
+  const lines = editing || r.order_items;
+  const total = lines.filter((l) => !l.unavailable).reduce((t, l) => t + Number(l.price) * l.qty, 0);
+  const set = (id, patch) => setEditing(lines.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+  const save = async () => {
+    if (await act(() => client.post(`/assistant/requests/${r.id}/order`, { lines: editing.map((l) => ({ id: l.id, qty: l.qty, unavailable: l.unavailable })), note }), 'Order updated; the resident has been told')) {
+      setEditing(null);
+      setNote('');
+    }
+  };
+  return (
+    <div className="panel">
+      <div className="row between">
+        <div className="muted small">Order{r.provider_name ? ` for ${r.provider_name}` : ''}{r.preferred_provider_id && r.preferred_provider_id === r.assigned_provider_id ? ' (sent automatically)' : ''}</div>
+        {!closed && !editing && <button className="btn link small" onClick={() => setEditing(r.order_items.map((l) => ({ ...l })))}>Adjust items</button>}
+      </div>
+      {lines.map((l) => (
+        <div key={l.id} className="row between" style={l.unavailable ? { opacity: 0.55, textDecoration: editing ? 'none' : 'line-through' } : null}>
+          {editing ? (
+            <span className="row">
+              <label className="check"><input type="checkbox" checked={!l.unavailable} onChange={(e) => set(l.id, { unavailable: !e.target.checked })} /> In stock</label>
+              <input type="number" min="1" max="99" style={{ width: 64 }} aria-label={`Quantity of ${l.name}`} value={l.qty} disabled={l.unavailable} onChange={(e) => set(l.id, { qty: Math.max(1, Number(e.target.value) || 1) })} />
+              <span>{l.name} <span className="muted small">{l.unit}</span></span>
+            </span>
+          ) : <span>{l.qty} × {l.name} <span className="muted small">{l.unit}{l.unavailable ? ' · not available' : ''}</span></span>}
+          <span>{rupees(Number(l.price) * l.qty)}</span>
+        </div>
+      ))}
+      <div className="row between"><b>Item total</b><b>{rupees(total)}</b></div>
+      {r.order_note && <p className="small">Resident's note: {r.order_note}</p>}
+      {editing ? (
+        <>
+          <input placeholder="Message for the resident (optional), e.g. Shop has Amul instead, same price" value={note} onChange={(e) => setNote(e.target.value)} />
+          <div className="row">
+            <button className="btn primary small" disabled={busy} onClick={save}>Save and tell the resident</button>
+            <button className="btn ghost small" onClick={() => setEditing(null)}>Cancel</button>
+          </div>
+        </>
+      ) : !closed && (
+        <>
+          <p className="muted small">{r.status === 'assigned' ? 'Call or WhatsApp the shop to confirm everything is in stock. If something is missing, adjust the items: the resident is told.' : r.status === 'in_progress' ? 'The shop confirmed. Mark it delivered when it reaches the resident.' : ''}</p>
+          <div className="row wrap">
+            {['created', 'assigned'].includes(r.status) && r.assigned_provider_id && (
+              <button className="btn primary small" disabled={busy} onClick={() => act(() => client.post(`/assistant/requests/${r.id}/status`, { status: 'in_progress', note: 'Shop confirmed the order' }), 'Marked as confirmed by the shop')}>Shop confirmed</button>
+            )}
+            {r.status === 'in_progress' && <button className="btn primary small" disabled={busy} onClick={onDelivered}>Delivered</button>}
+          </div>
+        </>
+      )}
     </div>
   );
 }

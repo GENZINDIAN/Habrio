@@ -122,9 +122,6 @@
 .resident .emergency .call { background: #c62d1f; color: #fff; padding: 10px 14px; border-radius: 12px; font-weight: 700; text-decoration: none; }
 .resident .emergency ol { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 4px; font-size: .9rem; }
 
-/* Another need the resident mentioned */
-.resident .queue { border: 1px dashed var(--r-line); border-radius: 16px; padding: 8px 12px; background: #fff; }
-.resident .queue small { color: var(--r-soft); font-size: .74rem; text-transform: uppercase; letter-spacing: .06em; }
 
 /* Home screen: greeting, chat box, recent chats, categories, active and scheduled requests */
 .resident .home { padding: 16px 16px 28px; }
@@ -151,3 +148,54 @@
 
 /* Chat: a slim bar back to the home screen */
 .resident .chat-bar { flex: none; padding: 8px 16px; border-bottom: 1px solid var(--r-line); }
+
+/* Suggestion chips under Habrio's latest message, like the follow-ups in Claude or Gemini: optional, few, only when
+   they help answer. A go-ahead ("Yes, book it") stands out a little; "Next: …" leads on to the next need. */
+.resident .chip-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: -4px; }
+.resident .chip-s { display: inline-flex; align-items: center; gap: 4px; background: #fff; border: 1px solid var(--r-line); border-radius: 99px; padding: 7px 14px; font-size: .86rem; line-height: 1.25; color: var(--r-ink); text-align: left; box-shadow: 0 1px 2px rgba(20, 32, 30, .05); transition: border-color .15s, background .15s, color .15s; }
+.resident .chip-s:hover { border-color: var(--r-brand); color: var(--r-brand); }
+.resident .chip-s.go { background: var(--r-tint); border-color: #bfd8d1; color: var(--r-brand); font-weight: 600; }
+.resident .chip-s.go:hover { background: #ddece7; }
+.resident .chip-s.next { border-style: dashed; border-color: #9fc4ba; color: var(--r-brand); }
+.resident .tag { align-self: flex-start; background: var(--r-bg); border: 1px solid var(--r-line); color: var(--r-soft); font-size: .74rem; border-radius: 99px; padding: 3px 10px; }
+.resident .tag.soon { background: #fff7e6; border-color: #f3d9a4; color: #8a5a00; }
+
+/* Nearby places, each with its price list (view only) */
+.resident .places { list-style: none; margin: 4px 0 0; padding: 0; }
+.resident .places li { padding: 11px 0; border-bottom: 1px solid var(--r-line); }
+.resident .places li:last-child { border-bottom: none; }
+.resident .linkish.small { width: auto; padding: 6px 0 0; font-size: .8rem; }
+.resident .price-list { margin-top: 6px; background: var(--r-bg); border-radius: 12px; padding: 4px 12px; font-size: .86rem; }
+
+/* A cart Habrio filled from the resident's list */
+.resident .cart-preview .line { font-size: .92rem; }
+.resident .cart-preview .bk-head { margin-bottom: 6px; }
+
+/* The store */
+.resident .store-head { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.resident .store-head .avatar { width: 48px; height: 48px; border-radius: 14px; font-size: 1.3rem; }
+.resident .store-head h2 { margin: 0; }
+.resident .store-head p { margin: 2px 0 0; }
+.resident .store-info { margin-top: 10px; background: var(--r-tint); color: var(--r-brand); border-radius: 12px; padding: 8px 12px; font-size: .82rem; }
+.resident .chips { display: flex; gap: 6px; overflow-x: auto; padding: 10px 0 2px; position: sticky; top: 0; background: var(--r-bg); z-index: 2; }
+.resident .chip { flex: none; background: #fff; border: 1px solid var(--r-line); border-radius: 99px; padding: 6px 12px; font-size: .8rem; white-space: nowrap; }
+.resident .chip:hover { border-color: var(--r-brand); color: var(--r-brand); }
+.resident .menu section { scroll-margin-top: 48px; }
+.resident .item-text b { font-weight: 600; }
+.resident .item-text .price { color: var(--r-ink); }
+.resident .shop-open { display: inline-flex; align-items: center; gap: 2px; color: var(--r-brand); font-size: .8rem; font-weight: 600; white-space: nowrap; }
+.resident .cart-line { align-items: center; }
+.resident .cart-line > span:first-child { flex: 1; min-width: 0; }
+.resident .cart-line .amount { min-width: 64px; text-align: right; }
+.resident .stepper.small { min-width: 76px; height: 30px; }
+.resident .deliver-to { display: flex; align-items: center; gap: 6px; margin-top: 12px; font-size: .84rem; color: var(--r-soft); }
+
+/* An order on the request page */
+.resident .order-line.off span:first-child { text-decoration: line-through; opacity: .6; }
+
+/* Habrio's words: paragraphs, and lines starting with "• " as a plain list */
+.resident .msg.ai { white-space: normal; }
+.resident .msg.ai .said { margin: 0 0 6px; white-space: pre-wrap; }
+.resident .msg.ai .said:last-child { margin-bottom: 0; }
+.resident .msg.ai .said-list { margin: 2px 0 8px; padding-left: 20px; display: grid; gap: 3px; }
+.resident .msg.ai .said-list:last-child { margin-bottom: 0; }

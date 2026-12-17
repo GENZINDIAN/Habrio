@@ -157,11 +157,44 @@ r.post('/requests/:id/quote', async (req, res) => {
   const note = str(req.body.note, 1000);
   await tx(async (db) => {
     await one(
-      `UPDATE requests SET quote_cost = $2, quote_premium = $3, quote_note = $4, quote_status = 'sent', assigned_assistant_id = $5, updated_at = now()
+      `UPDATE requests SET quote_cost = $2, quote_premium = $3, quote_note = $4, quote_status = 'sent', quote_source = 'assistant', assigned_assistant_id = $5, updated_at = now()
         WHERE id = $1 RETURNING id`, [id, cost, premium, note, req.user.id], db);
-    await changeStatus(db, request, 'quoted', req.user, `Quote sent: cost ₹${cost} + Habrio premium ₹${premium}${note ? ` (${note})` : ''}`);
+    await changeStatus(db, request, 'quoted', req.user, `${request.quote_source === 'ai' && request.quote_status === 'accepted' ? 'Revised quote' : 'Quote'} sent: cost ₹${cost} + Habrio service charge ₹${premium}${note ? ` (${note})` : ''}`);
   });
   res.json({ ok: true });
+});
+
+// Delivery orders: what the shop can actually deliver. A line can be marked unavailable or its quantity changed;
+// the resident is told in the request chat, with the new total.
+r.post('/requests/:id/order', async (req, res) => {
+  const id = intParam(req.params.id);
+  const request = await loadRequestFor(req.user, id);
+  const before = Array.isArray(request.order_items) ? request.order_items : [];
+  if (!before.length) throw bad('This request has no order lines');
+  if (['completed', 'declined', 'cancelled'].includes(request.status)) throw bad(`This order is already ${request.status}`);
+  const changes = Array.isArray(req.body.lines) ? req.body.lines : [];
+  const said = [];
+  const after = before.map((l) => {
+    const c = changes.find((x) => Number(x.id) === Number(l.id));
+    if (!c) return l;
+    const qty = Math.max(0, Math.min(99, Math.floor(Number(c.qty ?? l.qty))));
+    const unavailable = Boolean(c.unavailable) || qty === 0;
+    if (unavailable && !l.unavailable) said.push(`${l.name} is not available`);
+    else if (!unavailable && l.unavailable) said.push(`${l.name} is available again`);
+    else if (!unavailable && qty !== l.qty) said.push(`${l.name}: ${qty} instead of ${l.qty}`);
+    return { ...l, qty: unavailable ? l.qty : qty, unavailable };
+  });
+  if (!said.length) throw bad('Nothing changed');
+  const total = after.filter((l) => !l.unavailable).reduce((t, l) => t + Number(l.price) * l.qty, 0);
+  const note = str(req.body.note, 500);
+  const message = `Update on your order: ${said.join('; ')}. New item total ₹${total.toLocaleString('en-IN')}.${note ? ` ${note}` : ''}`;
+  await tx(async (db) => {
+    await one('UPDATE requests SET order_items = $2, assigned_assistant_id = COALESCE(assigned_assistant_id, $3), updated_at = now() WHERE id = $1 RETURNING id',
+      [id, JSON.stringify(after), req.user.id], db);
+    await logEvent(db, id, req.user, { event: 'modified', note: message });
+    await one('INSERT INTO request_messages (request_id, sender_id, sender_role, body) VALUES ($1,$2,$3,$4) RETURNING id', [id, req.user.id, req.user.role, message], db);
+  });
+  res.json({ ok: true, total, message });
 });
 
 // WhatsApp link with job details for the provider (no provider app yet)
@@ -173,9 +206,12 @@ r.get('/requests/:id/provider-message', async (req, res) => {
     `SELECT p.name AS provider, p.phone, h.flat, t.name AS tower, s.name AS society, s.address
        FROM requests r JOIN providers p ON p.id = r.assigned_provider_id JOIN households h ON h.id = r.household_id
        LEFT JOIN towers t ON t.id = h.tower_id JOIN societies s ON s.id = r.society_id WHERE r.id = $1`, [id]);
-  const card = Object.entries(request.card_data || {}).filter(([k]) => k !== 'photos' && k !== 'prescription')
-    .map(([k, v]) => `${k.replace(/_/g, ' ')}: ${Array.isArray(v) ? v.join(', ') : v}`).join('\n');
-  const text = `Habrio job ${requestCode(id)}\n${request.title}\nAt: ${d.society}, ${d.tower || ''} ${d.flat}\n${card}\nPlease confirm by replying to this message.`;
+  const lines = (request.order_items || []).filter((l) => !l.unavailable);
+  const card = lines.length
+    ? `${lines.map((l) => `${l.qty} x ${l.name}${l.unit ? ` (${l.unit})` : ''}`).join('\n')}${request.order_note ? `\nNote: ${request.order_note}` : ''}${request.card_data?.delivery_slot ? `\nDeliver: ${request.card_data.delivery_slot}` : ''}${request.card_data?.payment ? `\nPayment: ${request.card_data.payment}` : ''}`
+    : Object.entries(request.card_data || {}).filter(([k]) => k !== 'photos' && k !== 'prescription')
+      .map(([k, v]) => `${k.replace(/_/g, ' ')}: ${Array.isArray(v) ? v.join(', ') : v}`).join('\n');
+  const text = `Habrio ${lines.length ? 'order' : 'job'} ${requestCode(id)}\n${request.title}\nAt: ${d.society}, ${d.tower || ''} ${d.flat}\n${card}\nPlease confirm by replying to this message.`;
   res.json({ text, whatsappUrl: `https://wa.me/91${d.phone}?text=${encodeURIComponent(text)}` });
 });
 

@@ -86,23 +86,22 @@ export default function AiContext() {
   );
 }
 
-/** How long Habrio may keep asking before it shows what it has. Saved straight away, no publish needed. */
+/** How the conversation is paced. Saved straight away, no publish needed. There is no hard stop: the resident decides when to book. */
 function Limits({ limits = {} }) {
   const { client } = useSession();
-  const [v, setV] = useState({ ai_max_questions: limits.ai_max_questions ?? 4, ai_soft_questions: limits.ai_soft_questions ?? 1, ai_confidence: limits.ai_confidence ?? 0.6 });
+  const [v, setV] = useState({ ai_wrap_up_after: limits.ai_wrap_up_after ?? limits.ai_max_questions ?? 4, ai_confidence: limits.ai_confidence ?? 0.6 });
   const [busy, run] = useAction();
   const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
   return (
     <div className="panel pad" style={{ marginBottom: 14 }}>
-      <b>Conversation limits</b>
-      <p className="muted small">The AI proposes; these rules decide. Fewer questions means a faster booking card, more means a more exact one.</p>
+      <b>Conversation pace</b>
+      <p className="muted small">Habrio talks a need through like a person and shows the booking card only when the resident asks for it (the button under its message, or a yes). Nothing here forces a card: after the number below, the AI is only nudged to offer to go ahead.</p>
       <div className="row">
-        <label className="field"><span>Never ask more than (questions per need)</span><input type="number" min="1" max="8" value={v.ai_max_questions} onChange={set('ai_max_questions')} /></label>
-        <label className="field"><span>Optional details only within the first N questions (0 = never)</span><input type="number" min="0" max="6" value={v.ai_soft_questions} onChange={set('ai_soft_questions')} /></label>
+        <label className="field"><span>Nudge to offer the booking after about (questions per need)</span><input type="number" min="1" max="10" value={v.ai_wrap_up_after} onChange={set('ai_wrap_up_after')} /></label>
         <label className="field"><span>Sure enough to skip "which one?" (0.3–0.95)</span><input type="number" step="0.05" min="0.3" max="0.95" value={v.ai_confidence} onChange={set('ai_confidence')} /></label>
         <button className="btn ghost" disabled={busy} onClick={() => run(() => client.put('/admin/settings', {
-          ai_max_questions: Number(v.ai_max_questions) || 4, ai_soft_questions: v.ai_soft_questions !== '' && Number.isFinite(Number(v.ai_soft_questions)) ? Number(v.ai_soft_questions) : 1, ai_confidence: Number(v.ai_confidence) || 0.6,
-        }), 'Limits saved')}>Save limits</button>
+          ai_wrap_up_after: Number(v.ai_wrap_up_after) || 4, ai_confidence: Number(v.ai_confidence) || 0.6,
+        }), 'Saved')}>Save</button>
       </div>
     </div>
   );
@@ -121,7 +120,10 @@ function TestChat({ content }) {
     const msg = text;
     setText('');
     const r = await run(() => client.post('/admin/ai-context/test', { text: msg, content, societyId: societyId || undefined, history }));
-    if (r) setHistory([...history, { sender: 'resident', body: msg }, { sender: 'ai', body: r.result.reply, result: r.result }]);
+    if (!r) return;
+    // One message can hold several needs: a cart for each shop and places come as messages of their own first
+    const { before = [], ...main } = r.result;
+    setHistory([...history, { sender: 'resident', body: msg }, ...before.map((b) => ({ sender: 'ai', body: b.reply, result: b })), { sender: 'ai', body: main.reply, result: main }]);
   };
   return (
     <div className="test-chat">
@@ -134,10 +136,10 @@ function TestChat({ content }) {
         {societies.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
       </select>
       <div className="test-scroll">
-        {history.length === 0 && <p className="muted small">Try: "what can you do?", "I want to plan a birthday party", "I need a maid", "shower mixer is broken", "who won the match?".</p>}
+        {history.length === 0 && <p className="muted small">Try: "what can you do?", "I want to plan a birthday party", "I need a maid", "my kitchen tap is leaking", "where can I get a key made?", "2 litres milk and bread", "milk, eggs and fish", "my tap is leaking and I need a cook", "I need an LPG cylinder".</p>}
         {history.map((m, i) => (
           <div key={i} className={`bubble ${m.sender === 'resident' ? 'mine' : 'ai'}`}>
-            {m.body}
+            {m.body || <span className="muted">(card only)</span>}
             {m.result && (
               <div className="ai-meta">
                 <b>{m.result.outcome}</b>
@@ -147,11 +149,15 @@ function TestChat({ content }) {
                 {Object.keys(m.result.card || {}).length > 0 && <pre>{JSON.stringify(m.result.card, null, 1)}</pre>}
                 {m.result.places?.length > 0 && <div>Places: {m.result.places.map((p) => p.name).join(', ')}</div>}
                 {m.result.custom_brief && <div>Brief: {m.result.custom_brief}</div>}
-                {m.result.pending && <div>Waiting for: {m.result.pending.kind === 'route' ? 'which provider' : m.result.pending.kind === 'explore' ? 'more about the need' : (m.result.pending.fields || []).join(', ') || 'free question'}</div>}
+                {m.result.pending && <div>Waiting for: {m.result.pending.kind === 'route' ? 'which provider' : m.result.pending.kind === 'explore' ? 'more about the need' : m.result.pending.kind === 'offer' ? 'a go-ahead' : (m.result.pending.fields || []).join(', ') || 'free question'}</div>}
                 {m.result.not_feasible && <div>Not feasible: {m.result.not_feasible.reason}</div>}
                 {m.result.missing?.length > 0 && <div>Missing on the card: {m.result.missing.join(', ')}</div>}
                 {m.result.trace?.length > 0 && <div>Flow: {m.result.trace.filter((t) => !t.stage.endsWith('-call')).map((t) => `${t.stage}${t.action ? `:${t.action}` : t.reason ? `:${t.reason}` : ''}`).join(' → ')}</div>}
-                {m.result.quick_replies?.length > 0 && <div>Chips: {m.result.quick_replies.join(' | ')}</div>}
+                {m.result.suggestions?.length > 0 && <div>Chips: {m.result.suggestions.map((c) => `${c.label}${c.kind !== 'say' ? ` (${c.kind})` : c.pc ? ` → ${c.pc}` : ''}`).join(' | ')}</div>}
+                {m.result.queue?.length > 0 && <div>Waiting their turn: {m.result.queue.map((n) => n.summary).join('; ')}</div>}
+                {m.result.gap && <div>Gap: {m.result.gap.handling} — {m.result.gap.need}</div>}
+                {m.result.price && <div>Service charge: ₹{m.result.price.amount} ({m.result.price.basis})</div>}
+                {m.result.cart && <div>Cart: {m.result.cart.lines.map((l) => `${l.qty} × ${l.name}`).join(', ')} from {m.result.cart.shop.name}</div>}
               </div>
             )}
           </div>

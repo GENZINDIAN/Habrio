@@ -8,7 +8,7 @@ const SHOP_WHERE = `p.status = 'active' AND p.type = 'shop'
 
 export async function listShops(societyId, categoryId = null) {
   return many(
-    `SELECT p.id, p.name, p.rating_avg, p.rating_count, p.jobs_count, ps.distance_m,
+    `SELECT p.id, p.name, p.rating_avg, p.rating_count, p.jobs_count, ps.distance_m, p.timings, p.availability_note, p.rate_card,
             (SELECT count(*)::int FROM catalog_items i WHERE i.provider_id = p.id AND i.available) AS item_count,
             (SELECT min(pc.category_id) FROM provider_categories pc WHERE pc.provider_id = p.id
                 AND ($2::int IS NULL OR pc.category_id = $2)) AS category_id
@@ -24,7 +24,7 @@ export async function shopMenu(societyId, providerId) {
   const shop = (await listShops(societyId)).find((s) => s.id === providerId);
   if (!shop) throw bad('This shop is not available right now');
   const items = await many(
-    `SELECT id, section, name, unit, price::float AS price FROM catalog_items
+    `SELECT id, section, name, unit, description, price::float AS price FROM catalog_items
       WHERE provider_id = $1 AND available ORDER BY sort_order, id`, [providerId]);
   return { shop, items };
 }
@@ -40,4 +40,17 @@ export async function priceCart(societyId, providerId, cart) {
   });
   if (!lines.length) throw bad('Your cart is empty');
   return { shop, lines };
+}
+
+/**
+ * The shop a delivery order goes to, assigned automatically: the shop the resident ordered from, or the only
+ * partner shop for that provider category in the society. Null when there is a choice to make (the Assistant picks).
+ */
+export async function shopForOrder(societyId, categoryId, preferredId = null) {
+  const shops = await many(
+    `SELECT p.id, p.name FROM providers p
+       JOIN provider_societies ps ON ps.provider_id = p.id AND ps.society_id = $1
+       JOIN provider_categories pc ON pc.provider_id = p.id AND pc.category_id = $2
+      WHERE p.status = 'active' AND p.type = 'shop'`, [societyId, categoryId]);
+  return shops.find((s) => s.id === Number(preferredId)) || (shops.length === 1 ? shops[0] : null);
 }

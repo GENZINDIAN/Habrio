@@ -126,25 +126,26 @@ function ProviderForm({ initial, categories, onClose, onSaved }) {
   );
 }
 
-/** The items a shop offers; residents pick from these in the app. */
+/** The shop's store: the items and prices residents fill a cart from. Orders go straight to this shop. */
 function Menu({ items, onChange }) {
   const set = (i, patch) => onChange(items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   return (
     <div>
-      <h3>Menu / items ({items.length})</h3>
+      <h3>Store menu ({items.length} items)</h3>
+      <p className="muted small">Residents browse this like a shopping app, fill a cart and order; the order goes straight to this shop. Sections become shortcuts at the top of the store.</p>
       <table className="table">
-        <thead><tr><th>Section</th><th>Item</th><th>Unit</th><th>Price ₹</th><th>In stock</th><th /></tr></thead>
+        <thead><tr><th>Section</th><th>Item</th><th>Short description</th><th>Unit</th><th>Price ₹</th><th>In stock</th><th /></tr></thead>
         <tbody>
           {items.map((x, i) => (
             <tr key={i}>
-              {['section', 'name', 'unit', 'price'].map((k) => <td key={k}><input aria-label={k} value={x[k] ?? ''} inputMode={k === 'price' ? 'decimal' : undefined} onChange={(e) => set(i, { [k]: e.target.value })} /></td>)}
+              {['section', 'name', 'description', 'unit', 'price'].map((k) => <td key={k}><input aria-label={k} value={x[k] ?? ''} inputMode={k === 'price' ? 'decimal' : undefined} onChange={(e) => set(i, { [k]: e.target.value })} /></td>)}
               <td><input type="checkbox" aria-label="In stock" checked={x.available !== false} onChange={(e) => set(i, { available: e.target.checked })} /></td>
               <td><button type="button" className="icon-btn danger" onClick={() => onChange(items.filter((_, j) => j !== i))} title="Remove">✕</button></td>
             </tr>
           ))}
         </tbody>
       </table>
-      <button type="button" className="btn ghost small" onClick={() => onChange([...items, { section: items.at(-1)?.section || '', name: '', unit: '', price: '', available: true }])}>+ Add item</button>
+      <button type="button" className="btn ghost small" onClick={() => onChange([...items, { section: items.at(-1)?.section || '', name: '', description: '', unit: '', price: '', available: true }])}>+ Add item</button>
     </div>
   );
 }

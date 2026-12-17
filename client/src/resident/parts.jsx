@@ -24,7 +24,7 @@ export function Icon({ name, size = 20 }) {
 
 export const money = (n) => `₹${Number(n).toLocaleString('en-IN')}`;
 
-/** A question with full-width numbered choices. */
+/** A list to pick from (the category picker on the home screen). The chat itself has no option lists: residents type. */
 export function Options({ title, step, options, onPick, onType, onSkip, children }) {
   return (
     <div className="ask">
@@ -42,10 +42,12 @@ export function Options({ title, step, options, onPick, onType, onSkip, children
         </button>
       ))}
       {children}
-      <div className="ask-foot">
-        <button type="button" onClick={onType}>{options.length ? 'Type something else' : 'Type your answer'}</button>
-        {onSkip && <button type="button" onClick={onSkip}>Skip</button>}
-      </div>
+      {(onType || onSkip) && (
+        <div className="ask-foot">
+          {onType && <button type="button" onClick={onType}>Type something else</button>}
+          {onSkip && <button type="button" onClick={onSkip}>Skip</button>}
+        </div>
+      )}
     </div>
   );
 }
@@ -121,8 +123,22 @@ function ShopRow({ s, to }) {
       <span className="shop-text">
         <b>{s.name}</b>
         <small>{Number(s.rating_count) ? `★ ${Number(s.rating_avg).toFixed(1)} · ` : ''}{s.distance_m != null ? `${s.distance_m} m · ` : ''}{s.item_count} items</small>
+        {s.availability_note && <small>{s.availability_note}</small>}
       </span>
-      <Icon name="arrow" size={16} />
+      <span className="shop-open">Open store <Icon name="arrow" size={14} /></span>
     </Link>
   );
+}
+
+// A shop cart is kept on this device until the order is placed, so leaving the store does not lose it.
+// The chat can fill it too: "2 milk and bread" becomes a cart the resident reviews in the store.
+const cartKey = (userId, shopId) => `habrio-cart-${userId}-${shopId}`;
+export function readCart(userId, shopId) {
+  try { return JSON.parse(localStorage.getItem(cartKey(userId, shopId))) || { items: {}, note: '' }; } catch { return { items: {}, note: '' }; }
+}
+export function writeCart(userId, shopId, cart) {
+  try { localStorage.setItem(cartKey(userId, shopId), JSON.stringify(cart)); } catch { /* private mode: the cart lives in memory only */ }
+}
+export function clearCart(userId, shopId) {
+  try { localStorage.removeItem(cartKey(userId, shopId)); } catch { /* nothing to clear */ }
 }

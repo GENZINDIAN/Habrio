@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
 import { useSession } from '../shared/Login.jsx';
-import { useLoad, Loading, ErrorNote, fmtDateTime } from '../shared/ui.jsx';
+import { useLoad, Loading, ErrorNote, fmtDateTime, routeLabel } from '../shared/ui.jsx';
 
 /** The steps the AI took, e.g. "router → concierge" or "router → exception:custom". */
 const flow = (trace = []) => trace.filter((t) => !t.stage.endsWith('-call')).map((t) => `${t.stage}${t.action ? `:${t.action}` : t.reason ? `:${t.reason}` : t.ok === false ? ' ✗' : ''}`).join(' → ');
@@ -16,10 +16,11 @@ export default function AiLogs() {
         <h1>AI decisions log</h1>
         <select value={outcome} onChange={(e) => setOutcome(e.target.value)}>
           <option value="">All outcomes</option>
-          {['service', 'self_service', 'custom', 'not_offered', 'emergency', 'out_of_scope', 'follow_up', 'chat'].map((o) => <option key={o} value={o}>{o}</option>)}
+          {['service', 'cart', 'self_service', 'custom', 'emergency', 'out_of_scope', 'follow_up', 'chat'].map((o) => <option key={o} value={o}>{o}</option>)}
+          <option value="gap">gaps: needs Habrio does not cover</option>
         </select>
       </div>
-      <p className="muted small">Every AI routing decision, for the weekly review of misrouted chats. Click a row to see the full output.</p>
+      <p className="muted small">Every AI decision, for the weekly review of misrouted chats. "Gaps" lists what residents asked for that Habrio does not cover yet: a guide to what to add next. Click a row to see the full output.</p>
       {loading ? <Loading /> : error ? <ErrorNote error={error} /> : (
         <table className="table clickable">
           <thead><tr><th>When</th><th>Who</th><th>Message</th><th>Outcome</th><th>Routed to</th><th>Flow</th><th>Engine</th><th>ms</th></tr></thead>
@@ -30,7 +31,7 @@ export default function AiLogs() {
                 <td className="small">{l.user_name}{l.is_test ? ' (test)' : ''}</td>
                 <td>{l.input_text}{l.photo_count ? ` 📷×${l.photo_count}` : ''}</td>
                 <td>{l.output?.outcome}</td>
-                <td className="small">{l.output?.route ? `${l.output.route.qt} › ${l.output.route.pc_code} ${l.output.route.pc_name}` : ''}</td>
+                <td className="small">{l.output?.route ? routeLabel(l.output.route) : l.output?.gap ? `Gap (${l.output.gap.handling.replace('_', ' ')}): ${l.output.gap.need}${l.output.gap.qc_name ? ` · ${l.output.gap.qc_name}` : ''}` : ''}</td>
                 <td className="small">{flow(l.output?.trace)}</td>
                 <td className="small">{l.engine}{l.context_version ? ` · v${l.context_version}` : ''}</td>
                 <td className="small">{l.latency_ms}</td>
