@@ -23,7 +23,9 @@
     "eval:routing": "node scripts/eval-routing.js",
     "chat:sim": "node scripts/chat-sim.js",
     "vertex:login": "CLOUDSDK_CONFIG=.gcloud gcloud auth login --update-adc",
-    "catalog:export": "node scripts/catalog-export.js"
+    "catalog:export": "node scripts/catalog-export.js",
+    "storage:setup": "node scripts/storage-setup.js",
+    "vercel:env": "node scripts/vercel-env.js"
   },
   "dependencies": {
     "dotenv": "^17.2.3",

@@ -276,3 +276,11 @@ textarea { resize: vertical; }
 .multi li { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--brand-soft); border-radius: 8px; padding: 4px 6px 4px 10px; font-size: .85rem; color: var(--ink); }
 .multi li button { border: none; background: none; cursor: pointer; color: var(--muted); }
 .table tr.selected { background: var(--brand-soft); }
+
+/* The access code screen of the hosted test version */
+.access { max-width: 360px; margin: 18vh auto 0; padding: 0 20px; display: flex; flex-direction: column; gap: 12px; text-align: center; }
+.access h1 { font-size: 2rem; margin: 0; }
+.access p { margin: 0; }
+.access input { text-align: center; font-size: 1.1rem; padding: 12px; }
+.access .btn { padding: 12px; font-size: 1rem; }
+.access-error { color: var(--danger); font-size: .9rem; }

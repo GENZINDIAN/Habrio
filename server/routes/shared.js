@@ -3,9 +3,8 @@ import { Router } from 'express';
 import multer from 'multer';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import fs from 'node:fs';
-import { config } from '../config.js';
 import { one } from '../db.js';
+import { savePhoto } from '../lib/storage.js';
 import { requireRole } from '../auth.js';
 import { bad, intParam, str } from '../lib/http.js';
 import { loadRequestFor, requestDetail, logEvent, pickMaskedNumber } from '../lib/requests.js';
@@ -13,23 +12,24 @@ import { loadRequestFor, requestDetail, logEvent, pickMaskedNumber } from '../li
 const r = Router();
 r.use(requireRole('resident', 'assistant', 'admin'));
 
-fs.mkdirSync(config.uploadDir, { recursive: true });
+// Photos are held in memory for a moment, then kept in Supabase Storage or the uploads/ folder (lib/storage.js)
 const upload = multer({
-  storage: multer.diskStorage({
-    destination: config.uploadDir,
-    filename: (_req, file, cb) => {
-      const ext = (path.extname(file.originalname) || '.jpg').toLowerCase().replace(/[^.a-z0-9]/g, '');
-      cb(null, `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`);
-    },
-  }),
+  storage: multer.memoryStorage(),
   limits: { fileSize: 8 * 1024 * 1024, files: 6 },
   fileFilter: (_req, file, cb) => cb(null, /^image\//.test(file.mimetype)),
 });
 
 // Upload up to 6 photos; returns their URLs to put in a message, card or note.
-r.post('/uploads', upload.array('photos', 6), (req, res) => {
+r.post('/uploads', upload.array('photos', 6), async (req, res) => {
   if (!req.files?.length) throw bad('Please choose a photo (JPG or PNG, up to 8 MB)');
-  res.json({ urls: req.files.map((f) => `/uploads/${f.filename}`) });
+  const urls = [];
+  for (const f of req.files) {
+    const ext = (path.extname(f.originalname) || '.jpg').toLowerCase().replace(/[^.a-z0-9]/g, '') || '.jpg';
+    const name = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
+    await savePhoto(name, f.buffer, f.mimetype);
+    urls.push(`/uploads/${name}`);
+  }
+  res.json({ urls });
 });
 
 r.get('/requests/:id', async (req, res) => {

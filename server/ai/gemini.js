@@ -9,17 +9,34 @@ import { config } from '../config.js';
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 let vertexAuth;
+
+/**
+ * The Google login for Vertex AI: from VERTEX_CREDENTIALS_JSON when set (a service account key as JSON, or that JSON
+ * in base64; how the hosted version gets it), otherwise from the file at VERTEX_CREDENTIALS.
+ */
+function readCredentials() {
+  const inline = config.vertexCredentialsJson;
+  if (inline) {
+    try {
+      return JSON.parse(inline.startsWith('{') ? inline : Buffer.from(inline, 'base64').toString('utf8'));
+    } catch {
+      throw new Error('VERTEX_CREDENTIALS_JSON is not a valid service account key (paste the JSON, or the JSON in base64)');
+    }
+  }
+  if (!fs.existsSync(config.vertexCredentials)) {
+    throw new Error(`No Google Cloud login for Vertex AI at ${config.vertexCredentials}: run \`npm run vertex:login\``);
+  }
+  return JSON.parse(fs.readFileSync(config.vertexCredentials, 'utf8'));
+}
+
 /** URL and headers for one generateContent call, for whichever connection is set up. */
 async function endpoint() {
   const model = encodeURIComponent(config.geminiModel);
   if (config.aiProvider === 'vertex') {
     if (!vertexAuth) {
-      if (!fs.existsSync(config.vertexCredentials)) {
-        throw new Error(`No Google Cloud login for Vertex AI at ${config.vertexCredentials}: run \`npm run vertex:login\``);
-      }
       // Only the two kinds of login Habrio needs, each with its own client: a gcloud user login
-      // (`npm run vertex:login`) or a service account key. Anything else in the file is refused.
-      const cred = JSON.parse(fs.readFileSync(config.vertexCredentials, 'utf8'));
+      // (`npm run vertex:login`) or a service account key. Anything else is refused.
+      const cred = readCredentials();
       if (cred.type === 'authorized_user') {
         vertexAuth = new UserRefreshClient({
           clientId: cred.client_id, clientSecret: cred.client_secret, refreshToken: cred.refresh_token,

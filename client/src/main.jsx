@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route, Link } from 'react-router-dom';
 import './styles.css';
@@ -30,16 +30,65 @@ function Landing() {
   );
 }
 
+/**
+ * The hosted test version asks for an access code first (SITE_PASSWORD on the server). On this computer there is
+ * no code, so the apps open straight away. If the code is needed again later, any API call brings this screen back.
+ */
+function SiteGate({ children }) {
+  const [state, setState] = useState('checking'); // checking | open | locked
+  useEffect(() => {
+    fetch('/api/site').then((r) => r.json()).then((d) => setState(d.locked ? 'locked' : 'open')).catch(() => setState('open'));
+    const lock = () => setState('locked');
+    window.addEventListener('habrio:site-locked', lock);
+    return () => window.removeEventListener('habrio:site-locked', lock);
+  }, []);
+  if (state === 'checking') return null;
+  if (state === 'locked') return <AccessCode onOpen={() => setState('open')} />;
+  return children;
+}
+
+function AccessCode({ onOpen }) {
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch('/api/site/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) onOpen();
+      else setError(data.error || 'That access code is not right.');
+    } catch {
+      setError('Cannot reach Habrio. Check your connection and try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="access" onSubmit={submit}>
+      <h1>🏠 Habrio</h1>
+      <p className="muted">This is a test version. Enter the access code you were given.</p>
+      <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Access code" aria-label="Access code" autoFocus autoComplete="off" />
+      {error && <p className="access-error" role="alert">{error}</p>}
+      <button className="btn primary" disabled={busy || !code.trim()}>{busy ? 'Checking…' : 'Open Habrio'}</button>
+    </form>
+  );
+}
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<Landing />} />
-        <Route path="/resident/*" element={<ResidentApp />} />
-        <Route path="/assistant/*" element={<AssistantApp />} />
-        <Route path="/admin/*" element={<AdminApp />} />
-        <Route path="*" element={<Landing />} />
-      </Routes>
+      <SiteGate>
+        <Routes>
+          <Route path="/" element={<Landing />} />
+          <Route path="/resident/*" element={<ResidentApp />} />
+          <Route path="/assistant/*" element={<AssistantApp />} />
+          <Route path="/admin/*" element={<AdminApp />} />
+          <Route path="*" element={<Landing />} />
+        </Routes>
+      </SiteGate>
       <Toasts />
     </BrowserRouter>
   </StrictMode>,

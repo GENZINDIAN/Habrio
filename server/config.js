@@ -33,13 +33,21 @@ function dbSsl() {
   return { rejectUnauthorized: false };
 }
 
+// Supabase project address, for photo storage: set it, or it is worked out from a Supabase DATABASE_URL
+// (user "postgres.<project-ref>").
+const supabaseRef = /^postgres\.([a-z0-9]+)$/.exec(decodeURIComponent(dbUrl.username || ''))?.[1];
+const onVercel = Boolean(process.env.VERCEL);
+const DEV_JWT_SECRET = 'dev-only-secret-change-me';
+
 export const config = {
   port: Number(process.env.PORT || 3001),
+  // Running as a hosted test version on Vercel (set by Vercel itself)
+  onVercel,
   databaseUrl: dbUrl.toString(),
   databaseSsl: dbSsl(),
   // Supabase's free-tier pooler allows only a few connections per project; keep this small.
   databasePoolMax: Number(process.env.DATABASE_POOL_MAX || (isLocalDb ? 10 : 5)),
-  jwtSecret: process.env.JWT_SECRET || 'dev-only-secret-change-me',
+  jwtSecret: process.env.JWT_SECRET || DEV_JWT_SECRET,
   geminiKey: gemini('GEMINI_API_KEY'),
   geminiModel: gemini('GEMINI_MODEL') || 'gemini-3.6-flash',
   // Vertex AI (Gemini billed to a Google Cloud project). Used when VERTEX_PROJECT is set; otherwise GEMINI_API_KEY.
@@ -47,9 +55,20 @@ export const config = {
   vertexLocation: gemini('VERTEX_LOCATION') || 'global',
   // The Google login Habrio uses for Vertex AI. Default: the one `npm run vertex:login` saves in this folder.
   vertexCredentials: path.resolve(ROOT, gemini('VERTEX_CREDENTIALS') || '.gcloud/application_default_credentials.json'),
+  // Or the login itself, as text: a service account key (JSON, or the JSON in base64). Used on Vercel, where
+  // there is no key file. It wins over VERTEX_CREDENTIALS when both are set.
+  vertexCredentialsJson: gemini('VERTEX_CREDENTIALS_JSON'),
   // In OTP dev mode no SMS is sent: the code is always 123456 and is shown on screen.
   otpDevMode: (process.env.OTP_DEV_MODE ?? 'true').toLowerCase() === 'true',
   uploadDir: path.join(ROOT, 'uploads'),
+  // Photos go to Supabase Storage when its secret key is set (needed on Vercel, whose disk is temporary);
+  // otherwise to the uploads/ folder on this computer.
+  supabaseUrl: (process.env.SUPABASE_URL || (supabaseRef ? `https://${supabaseRef}.supabase.co` : '')).trim().replace(/\/+$/, ''),
+  supabaseSecretKey: (process.env.SUPABASE_SECRET_KEY || '').trim(),
+  storageBucket: (process.env.STORAGE_BUCKET || 'uploads').trim(),
+  get useStorage() { return Boolean(this.supabaseUrl && this.supabaseSecretKey); },
+  // An access code in front of a hosted test version: nothing works until it is entered. Empty = no code.
+  sitePassword: (process.env.SITE_PASSWORD || '').trim(),
   // Description of the AI connection, for logs and the health check.
   get aiProvider() { return this.vertexProject ? 'vertex' : this.geminiKey ? 'gemini-api' : null; },
   get aiLabel() {
@@ -58,3 +77,8 @@ export const config = {
   },
   clientDist: path.join(ROOT, 'client', 'dist'),
 };
+
+// A hosted version must not run with the login secret everyone can read in this file: anyone could sign in as anyone.
+if (onVercel && config.jwtSecret === DEV_JWT_SECRET) {
+  throw new Error('JWT_SECRET is not set: add a long random value in Vercel → Settings → Environment Variables.');
+}

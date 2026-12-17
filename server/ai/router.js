@@ -16,9 +16,8 @@
 // Suggestion chips sit under Habrio's question like the follow-ups in Claude or Gemini: optional, few, and only when
 // they help the resident answer (never on a greeting). The go-ahead chip appears only when it is conclusive.
 // The catalogue (query categories, provider categories, fulfilment mechanisms) is edited in the admin dashboard.
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { config } from '../config.js';
+import { readPhoto } from '../lib/storage.js';
 import { many, one } from '../db.js';
 import { callGeminiJSON } from './gemini.js';
 import {
@@ -71,13 +70,13 @@ export const mechanismInfo = (m) => (m ? {
   fee_note: m.fee_note || '', response: m.response_text || '',
 } : null);
 
+/** A photo the resident sent, for the AI to look at (from Supabase Storage or the uploads/ folder). */
 async function photoPart(url) {
   try {
-    const file = path.join(config.uploadDir, path.basename(String(url)));
-    const data = await fs.readFile(file);
-    const ext = path.extname(file).toLowerCase();
-    const mimeType = { '.png': 'image/png', '.webp': 'image/webp', '.heic': 'image/heic', '.gif': 'image/gif' }[ext] || 'image/jpeg';
-    return { inlineData: { mimeType, data: data.toString('base64') } };
+    const photo = await readPhoto(url);
+    if (!photo) return null;
+    const mimeType = /^image\//.test(photo.contentType) ? photo.contentType : 'image/jpeg';
+    return { inlineData: { mimeType, data: photo.data.toString('base64') } };
   } catch {
     return null;
   }

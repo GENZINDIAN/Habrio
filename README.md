@@ -143,6 +143,21 @@ Each app keeps its own login, so open the three apps in three browser tabs and w
 ### Test on your phone
 With your Mac and phone on the same Wi-Fi, find your Mac's IP address (System Settings → Wi-Fi → Details, e.g. 192.168.1.20) and open `http://192.168.1.20:3001/resident` on the phone.
 
+### Host a test version on Vercel (for testers)
+The same app runs on Vercel from the GitHub repo, with an access code in front of it. Three things work differently there, and the repo is set up for them: **photos** are kept in Supabase Storage (Vercel's disk is temporary), the **Google login** is a service account key given as a setting (never your personal `.gcloud` login), and **settings** are entered in Vercel instead of a `.env` file. `node_modules` is never uploaded: Vercel installs it on every deploy.
+
+Once:
+1. **Photos:** put your Supabase secret key (Supabase → Project Settings → API Keys, `sb_secret_…`) in `.env` as `SUPABASE_SECRET_KEY=…`, then run `npm run storage:setup` (creates the private bucket). Your computer then keeps photos there too, so both versions see the same photos.
+2. **Google login for Vertex AI:** a service account with only the **Vertex AI User** role, and a key for it saved as `.gcloud/habrio-vercel-key.json` (the `.gcloud` folder is never committed). With the Google Cloud CLI:
+   `CLOUDSDK_CONFIG=.gcloud gcloud iam service-accounts create habrio-vercel --project YOUR-PROJECT`, then
+   `CLOUDSDK_CONFIG=.gcloud gcloud projects add-iam-policy-binding YOUR-PROJECT --member serviceAccount:habrio-vercel@YOUR-PROJECT.iam.gserviceaccount.com --role roles/aiplatform.user --condition=None`, then
+   `CLOUDSDK_CONFIG=.gcloud gcloud iam service-accounts keys create .gcloud/habrio-vercel-key.json --iam-account habrio-vercel@YOUR-PROJECT.iam.gserviceaccount.com`.
+3. **Settings:** `npm run vercel:env` writes `.env.vercel` (never committed) with everything the hosted version needs: the database through Supabase's transaction pooler (port 6543, made for many short connections), a new login secret, an **access code** for your testers (printed on screen), the service account key as text, and the photo storage key.
+4. **Vercel:** Add New → Project → import the GitHub repo. Keep the build settings as they are (they come from `vercel.json`). Under Environment Variables, paste the whole of `.env.vercel` into the first Key box (it fills in every row), then **Deploy**. Functions run in Frankfurt (`fra1`), next to the Supabase database.
+5. Give your testers the link and the access code. They log in with the test accounts (code 123456); the admin and Assistant apps are behind the same access code.
+
+After that, every push to `main` on GitHub redeploys the hosted version by itself. To change the access code, change `SITE_PASSWORD` in Vercel and redeploy (everyone enters the new code once).
+
 ### Start over with fresh data
 `npm run db:reset` deletes everything in the local database and loads the starting data again. For Supabase it refuses unless you run `FORCE_RESET=yes npm run db:reset` (this deletes all Habrio data there).
 
@@ -179,8 +194,9 @@ With your Mac and phone on the same Wi-Fi, find your Mac's IP address (System Se
 ```
 habrio-app/
   server/
-    index.js            Express app: /api, /uploads, serves client/dist
-    config.js           reads .env
+    app.js              Express app: /api, /uploads, the access code; serves client/dist when it is built
+    index.js            runs app.js on this computer (PORT, default 3001)
+    config.js           reads .env (or Vercel's settings)
     db.js               pg pool + many/one/tx helpers
     auth.js             JWT sessions, requireRole()
     ai/gemini.js        the only file that calls Gemini (swap provider here)
@@ -189,6 +205,7 @@ habrio-app/
     ai/prompts.js exception.js knowledge.js   prompts, exception agent, catalogue/menu/price-list loaders
     lib/catalog.js      mechanism behaviours, time options, emergency numbers
     lib/shop.js         shop stores, cart pricing, automatic shop assignment
+    lib/storage.js      photos: Supabase Storage when SUPABASE_SECRET_KEY is set, else the uploads/ folder
     lib/requests.js     access checks, request detail, status changes + audit trail, premium suggestion
     routes/auth.js      OTP login, sign-up
     routes/resident.js  chat, raise/modify/cancel requests, quotes, rating, escalation
@@ -196,6 +213,7 @@ habrio-app/
     routes/admin.js     societies, categories + card builder, AI context versions + test, providers, places,
                         requests + override + CSV, users, pricing/plans/settings, reports, AI logs
     routes/shared.js    request detail, request chat, masked call log, photo upload
+  api/index.js        the same app as a Vercel Function (see vercel.json: /api and /uploads go here, pages are static)
   client/src/
     resident/  assistant/  admin/  shared/   one folder per app
   db/migrations/001_init.sql   schema (add 002_*.sql etc. for changes; never edit a migration that has run)
