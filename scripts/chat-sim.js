@@ -54,6 +54,7 @@ for (const raw of messages) {
   if (r.suggestions?.length) console.log(`  chips: ${r.suggestions.map((c, i) => `[#${i + 1}] ${c.label}${c.kind !== 'say' ? ` (${c.kind})` : c.pc ? ` → ${c.pc}` : ''}`).join('  ')}`);
   const route = r.route ? `${r.route.qc_code || '-'} ${r.route.qc_name || ''} › ${r.route.pc_code} ${r.route.pc_name} › ${r.route.mechanism_name} (${Math.round((r.route.confidence || 0) * 100)}%)` : `(no provider category yet${r.qc ? `; area ${r.qc}` : ''})`;
   console.log(`  → \x1b[33m${r.outcome}${r.phase ? `/${r.phase}` : ''}\x1b[0m  ${route}${r.fulfil ? ` [fulfil: ${r.fulfil}]` : ''}  [${Date.now() - t} ms, ${r.engine}]`);
+  if (r.decision) console.log(`  decision: ${r.decision.path} · ${r.decision.step} because ${r.decision.reason}${r.decision.questions ? ` · ${r.decision.questions} asked` : ''}${r.decision.ladder ? ` · ladder ${r.decision.ladder}` : ''}`);
   if (Object.keys(r.card || {}).length) console.log(`  card: ${JSON.stringify(r.card)}`);
   if (r.missing?.length) console.log(`  still missing on the card: ${r.missing.join(', ')}`);
   if (r.pending) console.log(`  waiting for: ${r.pending.kind === 'route' ? 'which provider' : r.pending.kind === 'explore' ? `more about the need${r.pending.candidates?.length ? ` (maybe ${r.pending.candidates.join(', ')})` : ''}` : r.pending.kind === 'offer' ? `a go-ahead${r.pending.mode ? ` (${r.pending.mode} ${r.pending.pc})` : ''}` : (r.pending.fields || []).join(', ') || 'free question'}`);

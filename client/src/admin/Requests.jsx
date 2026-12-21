@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useSession } from '../shared/Login.jsx';
-import { useLoad, Loading, ErrorNote, StatusBadge, fmtDateTime, Modal, CardValues, Photos, useAction, rupees, STATUS_LABEL, routeLabel } from '../shared/ui.jsx';
+import { useLoad, Loading, ErrorNote, StatusBadge, fmtDateTime, Modal, Photos, useAction, rupees, STATUS_LABEL, routeLabel } from '../shared/ui.jsx';
+import { CardValues } from '../shared/card.jsx';
 import { Timeline } from '../shared/RequestParts.jsx';
 import { useSocieties, useCategories } from './common.jsx';
 
@@ -76,7 +77,7 @@ function RequestModal({ id, onClose, onChanged }) {
           <p>{r.resident_name} · {r.tower_name} {r.flat} · +91 {r.resident_phone}</p>
           <p>Provider: <b>{r.provider_name || 'none'}</b> · Assistant: {r.assistant_name || 'none'}</p>
           {r.ai_brief && <p className="panel">{r.ai_brief}</p>}
-          <CardValues schema={r.card_schema} data={r.card_data} />
+          <CardValues fields={r.fields} data={r.card_data} skip={['what', 'photos']} />
           <Photos urls={r.photos} small />
           {r.quote_status !== 'none' && <p>Quote: {rupees(r.quote_cost)} + premium {rupees(r.quote_premium)} ({r.quote_status})</p>}
           {r.outcome_reason && <p>Reason: {r.outcome_reason}</p>}

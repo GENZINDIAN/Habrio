@@ -3,11 +3,14 @@ import { Router } from 'express';
 import { many, one, tx } from '../db.js';
 import { requireRole } from '../auth.js';
 import { bad, forbidden, intParam, str, requestCode } from '../lib/http.js';
-import { routeMessage, getSocietyCategories, getSocietyPlaces, cleanCard } from '../ai/router.js';
-import { loadCatalog, outcomeFor, cardSchemaFor, mechanismOf, placeItems } from '../ai/knowledge.js';
-import { mechanismInfo } from '../ai/router.js';
+import { routeMessage } from '../ai/router.js';
+import { getSocietyCategories, getSocietyPlaces, mechanismInfo } from '../ai/env.js';
+import { loadCatalog, cardOf, customMechanism, mechanismOf, placeItems } from '../ai/knowledge.js';
+import { cleanCard } from '../ai/rules.js';
+import { cardFor, isEmpty, missingIn, nameOf, readable, settleTime, todayIST } from '../lib/cards.js';
 import { listShops, shopMenu, priceCart, shopForOrder } from '../lib/shop.js';
 import { loadRequestFor, changeStatus, logEvent, getSetting } from '../lib/requests.js';
+import { confirmNeed } from '../ai/state.js';
 
 const r = Router();
 r.use(requireRole('resident'));
@@ -28,7 +31,9 @@ const chatHint = (h) => {
   const out = {};
   if (h.pc) out.pc = str(h.pc, 20);
   if (['card', 'assist', 'custom'].includes(h.action)) out.action = h.action;
-  if (h.need) out.need = str(h.need, 20);
+  if (h.need) out.need = str(h.need, 40);
+  // What is filled in on the open card, so that typing a detail does not lose it
+  if (h.draft && typeof h.draft === 'object' && h.draft.card && typeof h.draft.card === 'object') out.draft = { category_id: Number(h.draft.category_id) || 0, need: str(h.draft.need, 40), message: Number(h.draft.message) || 0, card: h.draft.card };
   return Object.keys(out).length ? out : null;
 };
 
@@ -42,22 +47,6 @@ async function currentConversation(user, fresh = false) {
   return one('INSERT INTO conversations (user_id, society_id) VALUES ($1,$2) RETURNING *', [user.id, user.society_id]);
 }
 
-// The home screen: the broad areas (query categories) with the services offered inside each.
-r.get('/home', async (req, res) => {
-  mustBeActive(req.user);
-  const catalog = await loadCatalog();
-  const enabled = new Set((await many('SELECT category_id FROM society_categories WHERE society_id = $1 AND enabled', [req.user.society_id])).map((x) => x.category_id));
-  const areas = catalog.qcs.map((qc) => {
-    const types = catalog.pcs.filter((pc) => pc.qc_code === qc.code).map((pc) => {
-      const { outcome, offered, mech } = outcomeFor(catalog, pc, enabled);
-      return { code: pc.code, name: pc.name.replace(/\s*\(.*\)\s*$/, ''), icon: pc.icon, outcome, offered, behaviour: mech.behaviour };
-    // On the home screen: what Habrio does here. Emergencies and catch-all custom categories are reached by typing.
-    }).filter((t) => t.offered && !['emergency', 'custom_request'].includes(t.behaviour));
-    return { code: qc.code, name: qc.name, icon: qc.icon, covers: qc.covers, types, shop: types.length > 0 && types.every((t) => t.behaviour === 'shop_delivery') };
-  }).filter((a) => a.types.length);
-  res.json({ areas });
-});
-
 // One conversation: ?id= opens an earlier chat (only the resident's own), otherwise the latest one.
 r.get('/conversation', async (req, res) => {
   mustBeActive(req.user);
@@ -66,7 +55,7 @@ r.get('/conversation', async (req, res) => {
     : await currentConversation(req.user);
   if (!conv) throw bad('Conversation not found');
   const messages = await many('SELECT * FROM messages WHERE conversation_id = $1 ORDER BY id', [conv.id]);
-  res.json({ conversation: conv, messages: await withCardSchemas(messages, req.user.society_id) });
+  res.json({ conversation: conv, messages: await forScreen(messages, req.user.society_id) });
 });
 
 r.post('/conversation/new', async (req, res) => {
@@ -95,12 +84,60 @@ r.get('/conversations', async (req, res) => {
   res.json({ conversations: rows });
 });
 
-// Attach what the app needs to draw each message: booking card fields, pricing, shops to browse.
-// The handover note is for the Assistant, so it is not sent to the resident app.
-async function withCardSchemas(messages, societyId) {
+/**
+ * What the resident filled in, checked against the card it is for: values that make sense, a time that goes with its day,
+ * and nothing necessary left empty.
+ */
+function filledCard(fields, values, photos = []) {
+  const card = settleTime(fields, cleanCard(values || {}, fields), { strict: true });
+  if (card.preferred_date && card.preferred_date < todayIST()) throw bad('That day is over. Please pick another one.');
+  const missing = missingIn(fields, card, { photos });
+  if (missing.length) throw bad(`Please fill in: ${missing.map(nameOf).join(', ')}`);
+  return card;
+}
+
+/** A custom request without a plan in words: its details are the plan. */
+const briefOf = (fields, card) => fields.filter((f) => f.type !== 'photo' && !isEmpty(card[f.key])).map((f) => `${nameOf(f)}: ${readable(f, card[f.key], { relative: false })}`).join('\n');
+
+/** How the card in a message gets done: its own mechanism, or a Habrio Assistant when that is what was offered. */
+const mechanismIn = (catalog, cat, m) => (m.ai_outcome === 'custom' ? customMechanism(catalog) : mechanismOf(catalog, cat));
+
+/** What was filled in on a card before going on typing is kept in its message too, so it is still there when the card is opened again. */
+async function keepDraft(conv, draft) {
+  const m = draft?.message && await one(`SELECT * FROM messages WHERE id = $1 AND conversation_id = $2 AND request_id IS NULL AND ai_outcome IN ('service','custom')`, [draft.message, conv.id]);
+  const cat = m && m.ai_payload?.category_id === draft.category_id && await one('SELECT * FROM categories WHERE id = $1', [draft.category_id]);
+  if (!cat) return;
   const catalog = await loadCatalog();
+  const card = cleanCard(draft.card, cardOf(catalog, cat, mechanismIn(catalog, cat, m)));
+  await one('UPDATE messages SET ai_payload = ai_payload || $2::jsonb WHERE id = $1 RETURNING id', [m.id, JSON.stringify({ card, ...(card.what ? { custom_brief: card.what } : {}) })]);
+}
+
+/** The bookings a chat led to, as it shows them: what was booked, and where it stands now. */
+async function raisedIn(messages, catalog) {
+  const ids = [...new Set(messages.map((m) => m.request_id).filter(Boolean))];
+  if (!ids.length) return new Map();
+  const rows = await many(`SELECT r.*, p.name AS provider_name FROM requests r LEFT JOIN providers p ON p.id = r.assigned_provider_id WHERE r.id = ANY($1)`, [ids]);
+  const cats = await many('SELECT * FROM categories WHERE id = ANY($1)', [rows.map((x) => x.category_id).filter(Boolean)]);
+  return new Map(rows.map((x) => {
+    const cat = cats.find((c) => c.id === x.category_id);
+    const custom = x.type === 'custom';
+    const mech = custom ? customMechanism(catalog) : mechanismOf(catalog, cat);
+    const behaviour = custom ? 'custom_request' : x.order_items?.length ? 'shop_delivery' : mech.behaviour;
+    const details = cat ? cardOf(catalog, cat, mech).filter((f) => f.type !== 'photo' && !isEmpty(x.card_data?.[f.key])).map((f) => ({ key: f.key, label: nameOf(f), value: readable(f, x.card_data[f.key]) })) : [];
+    return [x.id, { id: x.id, code: requestCode(x.id), title: x.title, status: x.status, behaviour, category_name: cat?.name || '', category_icon: cat?.icon || '', provider_name: x.provider_name || null,
+      emergency: x.title.startsWith('EMERGENCY'), details, can_change: !custom && !x.order_items?.length && ['created', 'assigned'].includes(x.status) }];
+  }));
+}
+
+/**
+ * What the app needs to draw each message: its booking card, the price, the stores to open, and what was booked.
+ * The handover note is for the Assistant, so it is not sent to the resident app.
+ */
+async function forScreen(messages, societyId) {
+  const catalog = await loadCatalog();
+  const raised = await raisedIn(messages, catalog);
   const ids = [...new Set(messages.map((m) => m.ai_payload?.category_id).filter(Boolean))];
-  // Cards from before the routing master may point at categories that are switched off now: still draw them
+  // An older card can point at a category that is switched off now: it is still drawn
   const [cats, subPrices] = ids.length
     ? await Promise.all([
       many('SELECT * FROM categories WHERE id = ANY($1)', [ids]),
@@ -108,17 +145,17 @@ async function withCardSchemas(messages, societyId) {
     ])
     : [[], []];
   return Promise.all(messages.map(async ({ ai_payload, ...m }) => {
-    const { handover, ...payload } = ai_payload || {};
-    const out = { ...m, ai_payload: ai_payload ? payload : ai_payload };
+    const { handover, flow_state, trace, ...payload } = ai_payload || {};
+    const out = { ...m, ai_payload: ai_payload ? payload : ai_payload, ...(raised.has(m.request_id) ? { request: raised.get(m.request_id) } : {}) };
     const cat = cats.find((c) => c.id === payload.category_id);
     if (!cat) return out;
-    if (m.ai_outcome === 'service') {
-      out.card_schema = cardSchemaFor(catalog, cat);
+    out.category_icon = cat.icon || '';
+    if (['service', 'custom'].includes(m.ai_outcome)) {
+      const mech = mechanismIn(catalog, cat, m);
+      payload.fields = cardOf(catalog, cat, mech);
       // A price set for this query type (Categories → subcategory overrides) wins over the category's
       out.pricing = subPrices.find((s) => s.category_id === cat.id && s.name === payload.subcategory)?.pricing_policy || cat.pricing_policy || '';
-      out.card_note = mechanismOf(catalog, cat).resident_message || '';
-      out.mechanism = mechanismInfo(mechanismOf(catalog, cat));
-      out.sla_target = cat.sla_target || '';
+      out.mechanism = mechanismInfo(mech);
     }
     if (payload.show_shops && !m.request_id) out.shops = await listShops(societyId, cat.id);
     return out;
@@ -130,12 +167,23 @@ r.get('/shops', async (req, res) => {
   res.json({ shops: await listShops(req.user.society_id, Number(req.query.categoryId) || null) });
 });
 
+/**
+ * The order card of a store: how to pay, and what else a delivery of this kind needs. An order is always a delivery,
+ * also from a shop whose other work is booked another way.
+ */
+async function orderFields(cat) {
+  if (cat?.mechanism_info.behaviour === 'shop_delivery') return cat.fields;
+  const { mechs } = await loadCatalog();
+  return cardFor(null, mechs.find((m) => m.behaviour === 'shop_delivery' && m.active) || { behaviour: 'shop_delivery' });
+}
+
 r.get('/shops/:id', async (req, res) => {
   mustBeActive(req.user);
   const menu = await shopMenu(req.user.society_id, intParam(req.params.id));
   const cats = await getSocietyCategories(req.user.society_id);
-  const cat = cats.find((c) => c.id === (Number(req.query.categoryId) || menu.shop.category_id));
-  res.json({ ...menu, categoryId: cat?.id || null, pricing: cat?.pricing_policy || '', card_schema: cat?.card_schema || [] });
+  const asked = cats.find((c) => c.id === Number(req.query.categoryId) && c.mechanism_info.behaviour === 'shop_delivery');
+  const cat = asked || cats.find((c) => c.id === menu.shop.category_id);
+  res.json({ ...menu, categoryId: cat?.id || null, pricing: cat?.pricing_policy || '', fields: await orderFields(cat) });
 });
 
 r.post('/chat', async (req, res) => {
@@ -155,10 +203,9 @@ r.post('/chat', async (req, res) => {
     `INSERT INTO messages (conversation_id, sender, body, attachments) VALUES ($1,'resident',$2,$3) RETURNING *`,
     [conv.id, text, JSON.stringify(photos)]);
 
-  const ai = await routeMessage({
-    societyId: req.user.society_id, userId: req.user.id, conversationId: conv.id, text, photos, history,
-    hint: chatHint(req.body.hint),
-  });
+  const hint = chatHint(req.body.hint);
+  await keepDraft(conv, hint?.draft);
+  const ai = await routeMessage({ societyId: req.user.society_id, userId: req.user.id, conversationId: conv.id, text, photos, history, hint });
   // One message can hold several needs: each cart (one per shop) and each set of places is its own message, so
   // each can be ordered on its own; the conversation goes on in the last one. ai.photos holds every photo sent
   // about this need; they go onto the card automatically.
@@ -174,7 +221,7 @@ r.post('/chat', async (req, res) => {
   await one('UPDATE conversations SET updated_at = now() WHERE id = $1 RETURNING id', [conv.id]);
   const aiMsg = saved.at(-1);
   const extra = main.outcome === 'emergency' ? await alertAssistant(req.user, conv, aiMsg, main) : [];
-  const shown = await withCardSchemas([...saved.slice(0, -1), extra[0] || aiMsg], req.user.society_id);
+  const shown = await forScreen([...saved.slice(0, -1), extra[0] || aiMsg], req.user.society_id);
   res.json({ messages: [userMsg, ...shown, ...extra.slice(1)] });
 });
 
@@ -221,8 +268,6 @@ r.post('/requests', async (req, res) => {
   mustBeActive(req.user);
   const type = req.body.type === 'custom' ? 'custom' : 'booking';
   const sourceMessageId = req.body.messageId ? Number(req.body.messageId) : null;
-  let category = null;
-  let cardData = {};
   let title = str(req.body.title, 80);
   let photos = photoList(req.body.photos);
 
@@ -234,28 +279,34 @@ r.post('/requests', async (req, res) => {
     if (msg?.request_id) throw bad('A request was already raised from this message');
   }
 
+  let category = null;
+  let cardData = {};
+  let brief = str(req.body.brief, 1600);
   let order = null;
   let shop = null;
   if (type === 'booking') {
     if (req.body.providerId) order = await priceCart(req.user.society_id, Number(req.body.providerId), req.body.cart);
-    const cats = await getSocietyCategories(req.user.society_id);
-    category = cats.find((c) => c.id === Number(req.body.categoryId));
+    category = (await getSocietyCategories(req.user.society_id)).find((c) => c.id === Number(req.body.categoryId));
     if (!category) throw bad('This service is not available in your society right now. Ask Habrio in the chat and the team will arrange it.');
-    cardData = cleanCard(req.body.cardData || {}, category.card_schema);
-    // A menu order fills the card's list field (items, or medicines at a chemist)
-    if (order) cardData[category.card_schema.find((f) => f.type === 'items')?.key || 'items'] = order.lines.map((l) => `${l.qty} × ${l.name}${l.unit ? ` (${l.unit})` : ''}`);
-    const missing = category.card_schema.filter((f) => f.required && f.type !== 'photo' &&
-      (cardData[f.key] === undefined || (Array.isArray(cardData[f.key]) && !cardData[f.key].length)));
-    if (missing.length) throw bad(`Please fill in: ${missing.map((f) => f.label).join(', ')}`);
-    for (const f of category.card_schema.filter((x) => x.type === 'photo')) photos = photos.concat(cardData[f.key] || []);
+    const values = { ...(req.body.cardData || {}) };
+    // What was ordered from a store is the list
+    if (order) values.items = order.lines.map((l) => `${l.qty} × ${l.name}${l.unit ? ` (${l.unit})` : ''}`);
+    photos = photos.concat(photoList(values.photos));
+    cardData = filledCard(order ? await orderFields(category) : category.fields, values, photos);
     // A delivery goes straight to a shop: the one ordered from, or the only partner shop for it
-    if (category.mechanism_info?.behaviour === 'shop_delivery') {
+    if (order || category.mechanism_info.behaviour === 'shop_delivery') {
       shop = order ? { id: order.shop.id, name: order.shop.name } : await shopForOrder(req.user.society_id, category.id, msg?.ai_payload?.shop?.id);
     }
-    title = title || (order ? `Order from ${order.shop.name}` : `${cardData.subcategory || category.name}`);
+    title = title || (order ? `Order from ${order.shop.name}` : category.name);
+  } else {
+    // Something for a Habrio Assistant. From the chat it comes as a card, and what is on it is the plan
+    const cat = msg?.ai_outcome === 'custom' && await one('SELECT * FROM categories WHERE id = $1', [msg.ai_payload?.category_id || null]);
+    const catalog = await loadCatalog();
+    const fields = cat ? cardOf(catalog, cat, customMechanism(catalog)) : [];
+    cardData = fields.length ? filledCard(fields, req.body.cardData, photos) : {};
+    brief = str(cardData.what, 1600) || briefOf(fields, cardData) || brief;
+    if (!brief) throw bad('Please describe what you need');
   }
-  const brief = str(req.body.brief, 2000);
-  if (type === 'custom' && !brief) throw bad('Please describe what you need');
   if (!title) title = brief.slice(0, 60) || 'Custom request';
 
   const urgency = msg?.ai_payload?.urgency === 'urgent' || req.body.urgent ? 'urgent' : 'normal';
@@ -275,13 +326,14 @@ r.post('/requests', async (req, res) => {
     if (shop) return `Order ${code(id)} sent to ${shop.name}. Your Habrio Assistant confirms the items with them and checks with you before any change.`;
     if (doneNote === 'Order') return `Order ${code(id)} created. Your Habrio Assistant will pick a shop and confirm the items with you.`;
     if (mech?.behaviour === 'provider_request') return `Request ${code(id)} sent. Your Habrio Assistant will find a suitable provider${mech.response ? ` (${mech.response.toLowerCase()})` : ''} and set up a call or visit.`;
-    return `Booking ${code(id)} created. Our Assistant will assign a provider shortly.`;
+    return `Booking ${code(id)} created. Your Habrio Assistant will assign a provider, and you will see who is coming on the tracking page.`;
   };
   const slaMinutes = type === 'custom' ? await getSetting('custom_response_minutes', 120) : category.sla_minutes;
   const aiBrief = type === 'custom' ? brief
     : order ? `Ordered from the menu of ${order.shop.name}. Confirm stock and delivery with the shop.${orderNote ? ` Note from the resident: ${orderNote}` : ''}`
       : str(msg?.ai_payload?.handover?.summary || msg?.ai_payload?.reply || brief, 2000);
 
+  let noted = null;
   const created = await tx(async (db) => {
     const reqRow = await one(
       `INSERT INTO requests (type, society_id, household_id, resident_id, category_id, subcategory, title, card_data,
@@ -289,7 +341,7 @@ r.post('/requests', async (req, res) => {
                              preferred_provider_id, order_items, order_note, quote_premium, quote_note, quote_status, quote_source)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, now() + ($12 || ' minutes')::interval, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22) RETURNING *`,
       [type, req.user.society_id, req.user.household_id, req.user.id, category?.id || (type === 'custom' ? msg?.ai_payload?.category_id || null : null),
-        cardData.subcategory || msg?.ai_payload?.subcategory || null, title, JSON.stringify(cardData), aiBrief,
+        msg?.ai_payload?.subcategory || null, title, JSON.stringify(cardData), aiBrief,
         JSON.stringify([...new Set(photos)]), urgency, String(slaMinutes), msg?.conversation_id || null, msg?.id || null, JSON.stringify(msg?.ai_payload?.route || {}),
         shop?.id || null, JSON.stringify(order?.lines || []), orderNote,
         price?.amount ?? null, price ? `Shown in the chat: ${price.basis}` : null, price ? 'accepted' : 'none', price ? 'ai' : 'assistant'], db);
@@ -302,18 +354,23 @@ r.post('/requests', async (req, res) => {
     }
     if (msg) {
       await one('UPDATE messages SET request_id = $1 WHERE id = $2 RETURNING id', [reqRow.id, msg.id], db);
-      await one(`INSERT INTO messages (conversation_id, sender, body, request_id) VALUES ($1,'system',$2,$3) RETURNING id`, [msg.conversation_id, noteFor(reqRow.id), reqRow.id], db);
+      noted = await one(`INSERT INTO messages (conversation_id, sender, body, request_id) VALUES ($1,'system',$2,$3) RETURNING *`, [msg.conversation_id, noteFor(reqRow.id), reqRow.id], db);
     }
     return row;
   });
-  res.json({ request: { ...created, code: requestCode(created.id) }, note: noteFor(created.id) });
+  if (msg) {
+    // The need this card was about is finished: the chat goes on with the next one. Never in the way of the request itself.
+    try { await confirmNeed(msg.ai_payload?.need?.id, created.id); } catch (err) { console.error('[chat] need not marked as confirmed:', err.message); }
+  }
+  // The chat shows the confirmation where the card was
+  const [message] = noted ? await forScreen([noted], req.user.society_id) : [null];
+  res.json({ request: { ...created, code: requestCode(created.id) }, message });
 });
 
 r.get('/requests', async (req, res) => {
   const rows = await many(
     `SELECT r.id, r.type, r.title, r.status, r.priority, r.quote_status, r.created_at, r.updated_at,
             r.card_data->>'preferred_date' AS preferred_date, r.card_data->>'time_window' AS time_window,
-            r.card_data->>'delivery_slot' AS delivery_slot,
             c.name AS category_name, c.icon AS category_icon, p.name AS provider_name,
             (SELECT score FROM ratings WHERE request_id = r.id) AS rating
        FROM requests r LEFT JOIN categories c ON c.id = r.category_id LEFT JOIN providers p ON p.id = r.assigned_provider_id
@@ -328,13 +385,11 @@ r.patch('/requests/:id', async (req, res) => {
   const request = await loadRequestFor(req.user, id);
   if (!['created', 'assigned'].includes(request.status)) throw bad('This request can no longer be changed. Message the Assistant instead.');
   if (request.type !== 'booking') throw bad('Message the Assistant to change a custom request');
-  const cats = await getSocietyCategories(req.user.society_id);
-  const cat = cats.find((c) => c.id === request.category_id);
+  const cat = (await getSocietyCategories(req.user.society_id)).find((c) => c.id === request.category_id);
   if (!cat) throw bad('This category is no longer available');
-  const cardData = cleanCard(req.body.cardData || {}, cat.card_schema);
+  const cardData = filledCard(cat.fields, req.body.cardData, request.photos || []);
   await tx(async (db) => {
-    await one('UPDATE requests SET card_data = $2, subcategory = $3, updated_at = now() WHERE id = $1 RETURNING id',
-      [id, JSON.stringify(cardData), cardData.subcategory || request.subcategory], db);
+    await one('UPDATE requests SET card_data = $2, updated_at = now() WHERE id = $1 RETURNING id', [id, JSON.stringify(cardData)], db);
     await logEvent(db, id, req.user, { event: 'modified', note: 'Resident changed the booking details' });
   });
   res.json({ ok: true });

@@ -25,25 +25,69 @@ export const USERS = [
 
 // SAMPLE providers. Replace with real, verified providers before launch.
 export const PROVIDERS = [
-  { type: 'individual', name: 'Sample Plumber 1 (Ramesh)', phone: '9100000001', rate: 'Visit ₹200, tap/mixer fitting from ₹300 + parts', avail: 'Daily 9 am–7 pm', rating: 4.6, jobs: 38 },
-  { type: 'individual', name: 'Sample Plumber 2 (Imran)', phone: '9100000002', rate: 'Visit ₹250', avail: 'Mon–Sat, evenings preferred', rating: 4.3, jobs: 21 },
-  { type: 'individual', name: 'Sample Electrician (Sunil)', phone: '9100000003', rate: 'Visit ₹200, fan install ₹350', avail: 'Daily 10 am–8 pm', rating: 4.7, jobs: 52 },
-  { type: 'individual', name: 'Sample Carpenter (Mahesh)', phone: '9100000004', rate: 'Visit ₹300, hinge/channel from ₹250', avail: 'Weekdays', rating: 4.4, jobs: 17 },
-  { type: 'individual', name: 'Sample AC Technician (Faiz)', phone: '9100000005', rate: 'Split AC service ₹550, gas top-up on quote', avail: 'Daily, busy Apr–Jun', rating: 4.5, jobs: 44 },
-  { type: 'individual', name: 'Sample Appliance Repair (Kiran)', phone: '9100000006', rate: 'Inspection ₹300 (adjusted in repair)', avail: 'Mon–Sat', rating: 4.2, jobs: 29 },
-  { type: 'shop', name: 'Sample Cleaning Services', contact: 'Deepak', phone: '9100000007', rate: '2BHK deep clean ₹4,500; bathroom ₹699', avail: 'Book 1 day ahead', rating: 4.4, jobs: 33, dist: 1200 },
-  { type: 'shop', name: 'Sample Pest Control', contact: 'Anil', phone: '9100000008', rate: 'Cockroach treatment 2BHK ₹1,200', avail: 'Book 1 day ahead', rating: 4.1, jobs: 12, dist: 2500 },
-  { type: 'shop', name: 'Sample Ironing Stall (Tower C gate)', contact: 'Raju', phone: '9100000009', rate: '₹12 per piece, ₹20 saree', avail: 'Daily 8 am–8 pm, pickup from door', rating: 4.8, jobs: 120, dist: 50 },
-  { type: 'shop', name: 'Sample Dry Cleaners', contact: 'Shah', phone: '9100000010', rate: 'Suit ₹350, saree from ₹250', avail: '2-day turnaround', rating: 4.3, jobs: 40, dist: 300 },
-  { type: 'individual', name: 'Sample Tailor (Salim)', phone: '9100000011', rate: 'Alteration from ₹100, blouse stitching ₹600', avail: 'Mon–Sat', rating: 4.5, jobs: 26 },
-  { type: 'shop', name: 'Sample Domestic Help Agency', contact: 'Sunita', phone: '9100000012', rate: 'Part-time maid ₹3,000–6,000/month by tasks; cook ₹5,000+', avail: 'Replacement within 2 days', rating: 4.0, jobs: 15, dist: 800 },
-  { type: 'shop', name: 'Sample Home Tiffin (Meena)', contact: 'Meena', phone: '9100000013', rate: 'Veg thali ₹120, monthly lunch ₹3,000', avail: 'Order by 10 am for lunch', rating: 4.7, jobs: 64, dist: 150 },
-  { type: 'shop', name: 'Sample Jain and Diet Kitchen', contact: 'Hetal', phone: '9100000014', rate: 'Jain thali ₹140', avail: 'Lunch and dinner', rating: 4.5, jobs: 30, dist: 350 },
-  { type: 'shop', name: 'Sample Kirana Store', contact: 'Owner', phone: '9100000015', rate: 'MRP, free delivery above ₹300', avail: '7 am–11 pm, own delivery boy', rating: 4.4, jobs: 210, dist: 120 },
-  { type: 'shop', name: 'Sample Fruit and Veg Vendor', contact: 'Owner', phone: '9100000016', rate: 'Market rates', avail: '7 am–9 pm', rating: 4.2, jobs: 95, dist: 200 },
-  { type: 'shop', name: 'Sample Chemist', contact: 'Pharmacist', phone: '9100000017', rate: 'MRP minus 10%', avail: '8 am–11 pm, delivers in 30 min', rating: 4.6, jobs: 140, dist: 180 },
-  { type: 'shop', name: 'Sample Hardware Store', contact: 'Owner', phone: '9100000018', rate: 'MRP', avail: '10 am–9 pm', rating: 4.3, jobs: 22, dist: 380 },
+  { type: 'individual', name: 'Sample Plumber 1 (Ramesh)', pcs: ['PC005'], phone: '9100000001', rate: 'Visit ₹200, tap/mixer fitting from ₹300 + parts', avail: 'Daily 9 am–7 pm', rating: 4.6, jobs: 38 },
+  { type: 'individual', name: 'Sample Plumber 2 (Imran)', pcs: ['PC005'], phone: '9100000002', rate: 'Visit ₹250', avail: 'Mon–Sat, evenings preferred', rating: 4.3, jobs: 21 },
+  { type: 'individual', name: 'Sample Electrician (Sunil)', pcs: ['PC006'], phone: '9100000003', rate: 'Visit ₹200, fan install ₹350', avail: 'Daily 10 am–8 pm', rating: 4.7, jobs: 52 },
+  { type: 'individual', name: 'Sample Carpenter (Mahesh)', pcs: ['PC007', 'PC008'], phone: '9100000004', rate: 'Visit ₹300, hinge/channel from ₹250', avail: 'Weekdays', rating: 4.4, jobs: 17 },
+  { type: 'individual', name: 'Sample AC Technician (Faiz)', pcs: ['PC011', 'PC019'], phone: '9100000005', rate: 'Split AC service ₹550, gas top-up on quote', avail: 'Daily, busy Apr–Jun', rating: 4.5, jobs: 44 },
+  { type: 'individual', name: 'Sample Appliance Repair (Kiran)', pcs: ['PC012', 'PC013', 'PC014', 'PC016', 'PC017'], phone: '9100000006', rate: 'Inspection ₹300 (adjusted in repair)', avail: 'Mon–Sat', rating: 4.2, jobs: 29 },
+  { type: 'shop', name: 'Sample Cleaning Services', pcs: ['PC020', 'PC021', 'PC022', 'PC024'], contact: 'Deepak', phone: '9100000007', rate: '2BHK deep clean ₹4,500; bathroom ₹699', avail: 'Book 1 day ahead', rating: 4.4, jobs: 33, dist: 1200 },
+  { type: 'shop', name: 'Sample Pest Control', pcs: ['PC023'], contact: 'Anil', phone: '9100000008', rate: 'Cockroach treatment 2BHK ₹1,200', avail: 'Book 1 day ahead', rating: 4.1, jobs: 12, dist: 2500 },
+  { type: 'shop', name: 'Sample Ironing Stall (Tower C gate)', pcs: ['PC042'], contact: 'Raju', phone: '9100000009', rate: '₹12 per piece, ₹20 saree', avail: 'Daily 8 am–8 pm, pickup from door', rating: 4.8, jobs: 120, dist: 50 },
+  { type: 'shop', name: 'Sample Dry Cleaners', pcs: ['PC043'], contact: 'Shah', phone: '9100000010', rate: 'Suit ₹350, saree from ₹250', avail: '2-day turnaround', rating: 4.3, jobs: 40, dist: 300 },
+  { type: 'individual', name: 'Sample Tailor (Salim)', pcs: ['PC044'], phone: '9100000011', rate: 'Alteration from ₹100, blouse stitching ₹600', avail: 'Mon–Sat', rating: 4.5, jobs: 26 },
+  { type: 'shop', name: 'Sample Domestic Help Agency', pcs: ['PC002', 'PC003', 'PC004'], contact: 'Sunita', phone: '9100000012', rate: 'Part-time maid ₹3,000–6,000/month by tasks; cook ₹5,000+', avail: 'Replacement within 2 days', rating: 4.0, jobs: 15, dist: 800 },
+  { type: 'shop', name: 'Sample Home Tiffin (Meena)', pcs: ['PC034', 'PC035'], contact: 'Meena', phone: '9100000013', rate: 'Veg thali ₹120, monthly lunch ₹3,000', avail: 'Order by 10 am for lunch', rating: 4.7, jobs: 64, dist: 150 },
+  { type: 'shop', name: 'Sample Jain and Diet Kitchen', pcs: ['PC034'], contact: 'Hetal', phone: '9100000014', rate: 'Jain thali ₹140', avail: 'Lunch and dinner', rating: 4.5, jobs: 30, dist: 350 },
+  { type: 'shop', name: 'Sample Kirana Store', pcs: ['PC025', 'PC027', 'PC030', 'PC031'], contact: 'Owner', phone: '9100000015', rate: 'MRP, free delivery above ₹300', avail: '7 am–11 pm, own delivery boy', rating: 4.4, jobs: 210, dist: 120 },
+  { type: 'shop', name: 'Sample Fruit and Veg Vendor', pcs: ['PC026'], contact: 'Owner', phone: '9100000016', rate: 'Market rates', avail: '7 am–9 pm', rating: 4.2, jobs: 95, dist: 200 },
+  { type: 'shop', name: 'Sample Chemist', pcs: ['PC037'], contact: 'Pharmacist', phone: '9100000017', rate: 'MRP minus 10%', avail: '8 am–11 pm, delivers in 30 min', rating: 4.6, jobs: 140, dist: 180 },
+  { type: 'shop', name: 'Sample Hardware Store', pcs: ['PC038'], contact: 'Owner', phone: '9100000018', rate: 'MRP', avail: '10 am–9 pm', rating: 4.3, jobs: 22, dist: 380 },
+  { type: 'shop', name: 'Sample Meat and Fish Shop', pcs: ['PC028'], contact: 'Owner', phone: '9100000019', rate: 'Market rates; cleaning and cutting free', avail: '8 am–9 pm, delivers in 45 min', rating: 4.5, jobs: 80, dist: 450 },
 ];
+
+// What the sample shops sell, and their delivery rules: [section, item, unit, price, a line about it]. Prices are SAMPLES.
+export const SHOP_MENUS = {
+  'Sample Kirana Store': { rules: 'Delivers within 30 minutes. Free delivery above ₹300.', items: [
+    ['Staples', 'Atta', '5 kg', 265],
+    ['Staples', 'Basmati rice', '1 kg', 140],
+    ['Staples', 'Toor dal', '1 kg', 170],
+    ['Staples', 'Sunflower oil', '1 L', 145],
+    ['Dairy and bakery', 'Toned milk', '1 L', 60, 'Pouch, delivered chilled'],
+    ['Dairy and bakery', 'Brown bread', '400 g', 50, 'Fresh today'],
+    ['Dairy and bakery', 'Eggs', '12 pcs', 96, 'Farm fresh, tray of 12'],
+    ['Dairy and bakery', 'Paneer', '200 g', 90, 'Fresh, soft'],
+  ] },
+  'Sample Fruit and Veg Vendor': { rules: 'Vegetables sourced each morning.', items: [
+    ['Vegetables', 'Onion', '1 kg', 40],
+    ['Vegetables', 'Tomato', '1 kg', 45],
+    ['Vegetables', 'Potato', '1 kg', 35],
+    ['Vegetables', 'Coriander', '1 bunch', 15],
+    ['Fruits', 'Banana', '12 pcs', 60],
+    ['Fruits', 'Apple', '1 kg', 180],
+  ] },
+  'Sample Chemist': { rules: 'Prescription medicines only against a prescription photo.', items: [
+    ['Everyday', 'ORS sachets', '4 pack', 90, 'Orange flavour'],
+    ['Everyday', 'Antiseptic liquid', '250 ml', 140],
+    ['Everyday', 'Adhesive bandages', '20 pcs', 60],
+    ['Baby care', 'Diapers (M)', '30 pcs', 450],
+  ] },
+  'Sample Home Tiffin (Meena)': { rules: 'Order lunch by 10 am and dinner by 4 pm.', items: [
+    ['Meals', 'Veg thali', '1 plate', 120, 'Dal, sabzi, rice, 3 chapatis, salad'],
+    ['Meals', 'Mini meal', '1 box', 90, 'Dal, sabzi, 2 chapatis'],
+    ['Extras', 'Chapati', '4 pcs', 40],
+    ['Extras', 'Gulab jamun', '2 pcs', 50],
+  ] },
+  'Sample Meat and Fish Shop': { rules: 'Fresh stock every morning. Cleaning and cutting are free: the resident can ask for curry cut, boneless or whole in the note.', items: [
+    ['Fish', 'Rohu fish (curry cut)', '500 g', 180, 'Freshwater, cleaned and cut'],
+    ['Fish', 'Pomfret', '500 g', 450, 'Whole, cleaned'],
+    ['Fish', 'Prawns (cleaned)', '250 g', 260, 'Deveined, ready to cook'],
+    ['Chicken', 'Chicken curry cut', '500 g', 160, 'With skin, fresh'],
+    ['Chicken', 'Boneless chicken', '500 g', 240, 'Breast, cubed'],
+    ['Mutton', 'Mutton curry cut', '500 g', 420, 'Goat, fresh'],
+    ['Eggs', 'Eggs', '6 pcs', 48, 'Farm fresh'],
+  ] },
+};
 
 // SAMPLE self-service places (not onboarded, Habrio just knows about them).
 export const PLACES = [
@@ -58,6 +102,38 @@ export const PLACES = [
   { name: 'Sample Optician', kind: 'optician', tags: 'spectacles, lens, eye test', distance_m: 700, timings: '10 am–8 pm', delivers: false },
   { name: 'Sample Gift and Toy Shop', kind: 'gifts', tags: 'gifts, toys, return gifts, wrapping', distance_m: 450, timings: '10 am–9 pm', delivers: false },
 ];
+
+// What some of those places charge: [section, item, unit, price].
+export const PLACE_ITEMS = {
+  'Sample Key Maker': [
+    ['Keys', 'Duplicate key (ordinary)', 'per key', 60],
+    ['Keys', 'Duplicate key (dimple / computer)', 'per key', 250],
+    ['Locks', 'Lock repair', 'per lock', 150],
+  ],
+  'Sample Cobbler': [
+    ['Repairs', 'Sole stitching', 'per pair', 120],
+    ['Repairs', 'New heel tips', 'per pair', 80],
+    ['Repairs', 'Bag zip replacement', 'per zip', 150],
+    ['Care', 'Shoe polish', 'per pair', 40],
+  ],
+  'Sample Stationery and Xerox': [
+    ['Printing', 'Printout (black and white)', 'per page', 3],
+    ['Printing', 'Printout (colour)', 'per page', 15],
+    ['Printing', 'Photocopy', 'per page', 2],
+    ['Finishing', 'Lamination (A4)', 'per sheet', 30],
+    ['Finishing', 'Spiral binding', 'per book', 50],
+  ],
+  'Sample Mobile Repair': [
+    ['Accessories', 'Tempered glass screen guard', 'per phone', 200],
+    ['Accessories', 'Charging cable', '1 m', 250],
+    ['Repairs', 'Screen replacement', 'by model', null],
+  ],
+  'Sample Flower Stall': [
+    ['Puja', 'Loose flowers', '250 g', 60],
+    ['Puja', 'Marigold garland', 'per piece', 80],
+    ['Gifting', 'Bouquet', 'small', 350],
+  ],
+};
 
 export const PLANS = [
   { name: 'Free (launch)', price: 0, benefits: 'Bookings and custom requests; premium charged per delivered custom request.', sort: 0 },
@@ -90,18 +166,10 @@ Good to know
 - The Habrio Assistant usually replies within about 2 hours in working hours; urgent repairs are prioritised.
 - Habrio does not give medical, legal or financial advice, and does not do things outside the home and household.`;
 
-export const OLD_CUSTOM_REQUEST_RULES = 'Offer a custom request whenever no category fits a household need, when self-service may not work, or when the resident wants the team to do it for convenience. Write a short brief: the need, any details from photos, timing and budget if given. Tell them the team responds within about 2 hours in working hours, may call them, and charges a premium only if delivered.';
-
 export const AI_CONTEXT = {
   about_habrio: ABOUT_HABRIO,
   persona:
     'You are Habrio, the friendly household help desk for residents of a housing society in Mumbai. You are warm, brief and practical, like a helpful neighbour who knows every good local service. Use simple English; if the resident writes in Hinglish, reply in light Hinglish. Keep it to a few short sentences.',
-  in_scope:
-    'Household needs of the resident\'s home: repairs, appliances, cleaning, domestic help, laundry and tailoring, groceries and daily essentials from nearby shops, medicines from a chemist, home-cooked food, and other household errands the Habrio team can arrange as a custom request.',
-  out_of_scope:
-    'General knowledge, homework, coding, news, medical diagnosis or treatment advice, legal or financial advice, anything illegal or unsafe, and anything not about the household. (Emergencies are not out of scope: the app shows the emergency numbers and alerts the Habrio team.)',
-  self_service_rules:
-    'When no enabled category fits but a nearby place from the list can solve it, suggest up to 3 places with distance and timings. Always add that the Habrio team can get it for them as a custom request if they prefer.',
   custom_request_rules:
     'Offer a custom request when no service fits a household need, when self-service may not work, or when the resident wants the team to do it for convenience, but only if a Habrio Assistant can really do it (nearby, legal, safe, doable in a day or two). Write a short brief: the need, any details from photos, timing and budget if given. Tell them the team responds within about 2 hours in working hours, may call them, and confirms the service charge before starting.',
   out_of_scope_text:

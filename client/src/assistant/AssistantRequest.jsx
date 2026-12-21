@@ -3,8 +3,9 @@ import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useSession } from '../shared/Login.jsx';
 import {
-  StatusBadge, SlaTimer, useLoad, Loading, ErrorNote, CardValues, Photos, PhotoPicker, useAction, rupees, fmtDateTime, Stars, Modal, STATUS_LABEL, routeLabel,
+  StatusBadge, SlaTimer, useLoad, Loading, ErrorNote, Photos, PhotoPicker, useAction, rupees, fmtDateTime, Stars, Modal, STATUS_LABEL, routeLabel,
 } from '../shared/ui.jsx';
+import { CardValues } from '../shared/card.jsx';
 import { Timeline, RequestChat, CallButton } from '../shared/RequestParts.jsx';
 
 const NEXT = {
@@ -70,9 +71,7 @@ export default function AssistantRequest() {
       {(Object.keys(r.card_data || {}).length > 0 || r.photos?.length > 0) && (
         <div className="panel">
           <div className="muted small">Booking card</div>
-          <CardValues schema={r.card_schema} data={r.order_items?.length
-            ? Object.fromEntries(Object.entries(r.card_data || {}).filter(([k]) => k !== 'items' && (r.card_schema || []).find((f) => f.key === k)?.type !== 'items'))
-            : r.card_data} />
+          <CardValues fields={r.fields} data={r.card_data} skip={['what', 'photos', ...(r.order_items?.length ? ['items'] : [])]} />
           <Photos urls={r.photos} />
         </div>
       )}

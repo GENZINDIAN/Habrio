@@ -4,9 +4,9 @@ import { Router } from 'express';
 import { many, one, tx } from '../db.js';
 import { requireRole } from '../auth.js';
 import { bad, intParam, str, requestCode, normalizePhone, notFound } from '../lib/http.js';
-import { validFlow } from '../lib/flow.js';
 import { BEHAVIOURS } from '../lib/catalog.js';
 import { routeMessage } from '../ai/router.js';
+import { FIELD_TYPES, LEVELS, POLICY_DEFAULTS, STANDARD_CARDS, policyFor, standardCard } from '../lib/cards.js';
 import { clearKnowledgeCache } from '../ai/knowledge.js';
 import { logEvent, STATUSES } from '../lib/requests.js';
 
@@ -88,24 +88,28 @@ r.put('/societies/:id/categories/:categoryId', async (req, res) => {
 });
 
 // ---------------- Categories and booking cards ----------------
-const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'choice', 'items', 'photo'];
-function validSchema(schema) {
-  if (!Array.isArray(schema)) throw bad('Booking card must be a list of fields');
+/**
+ * A booking card as it is kept: one entry per detail, in order. A detail with a type is a whole one; without a type (only
+ * in a provider category) it changes a detail of the standard card that has the same key.
+ * @param {Array} [standard]  the standard card of the mechanism, when this is a category's card
+ */
+function validCard(card, standard = null) {
+  if (!Array.isArray(card)) throw bad('The booking card must be a list of details');
   const keys = new Set();
-  return schema.map((f, i) => {
+  return card.map((f, i) => {
     const key = str(f.key, 40).toLowerCase().replace(/[^a-z0-9_]/g, '_');
-    if (!key) throw bad(`Field ${i + 1} needs a key`);
-    if (keys.has(key)) throw bad(`Two fields use the key "${key}"`);
+    if (!key) throw bad(`Detail ${i + 1} needs a key`);
+    if (keys.has(key)) throw bad(`Two details use the key "${key}"`);
     keys.add(key);
-    if (!FIELD_TYPES.includes(f.type)) throw bad(`Field "${key}" has an unknown type`);
-    // kind: detail = asked in chat when it matters, extra = optional, when = time (tap buttons on the card), card = tap on the card only
-    const out = { key, label: str(f.label, 120) || key, type: f.type, required: bool(f.required), kind: ['detail', 'extra', 'when', 'card'].includes(f.kind) ? f.kind : 'detail' };
-    if (f.type === 'choice') {
-      out.options = (Array.isArray(f.options) ? f.options : String(f.options || '').split('\n')).map((o) => str(o, 120)).filter(Boolean);
-      if (!out.options.length) throw bad(`Choice field "${key}" needs options`);
-    }
-    return out;
-  });
+    const label = str(f.label, 120);
+    const level = LEVELS[f.level] ? f.level : undefined;
+    const options = (Array.isArray(f.options) ? f.options : []).map((o) => str(o, 120)).filter(Boolean);
+    const base = standard?.find((x) => x.key === key);
+    if (base || !f.type) return { key, ...(label && label !== base?.label ? { label } : {}), ...(level ? { level } : {}), ...(options.length ? { options } : {}) };
+    if (!FIELD_TYPES[f.type]) throw bad(`"${label || key}" has an unknown type`);
+    if (f.type === 'choice' && !options.length) throw bad(`"${label || key}" is a choice, so it needs options`);
+    return { key, label: label || key, type: f.type, ...(options.length && ['choice', 'text', 'items'].includes(f.type) ? { options } : {}), level: level || 'optional' };
+  }).filter((f) => f.type || Object.keys(f).length > 1); // a change that changes nothing is not kept
 }
 
 r.get('/categories', async (_req, res) => {
@@ -116,41 +120,28 @@ r.get('/categories', async (_req, res) => {
   res.json({ categories: cats.map((c) => ({ ...c, subcategories: c.subcategories || [] })) });
 });
 
-/** The same card written in one canonical form, so "changed by hand" is not triggered by key order alone. */
-const canonicalSchema = (schema) => {
-  try { return JSON.stringify(validSchema(schema || [])); } catch { return JSON.stringify(schema || []); }
-};
-
 async function saveCategory(id, b) {
-  const schema = validSchema(b.card_schema || []);
-  const params = [str(b.track, 10), str(b.name, 120), str(b.icon, 8) || '🧰', str(b.description, 2000), str(b.example_phrases, 3000),
-    Number(b.sla_minutes) || 120, JSON.stringify(schema), Number(b.sort_order) || 0, b.active !== false];
-  if (!['service', 'shop', 'both'].includes(params[0])) throw bad('Track must be service, shop or both');
-  if (!params[1]) throw bad('Category name required');
-  const prev = id ? await one('SELECT card_schema FROM categories WHERE id = $1', [id]) : null;
-  const cardChanged = Boolean(prev) && canonicalSchema(prev.card_schema) !== JSON.stringify(schema);
+  const mech = b.mechanism ? await one('SELECT * FROM fulfilment_mechanisms WHERE code = $1', [str(b.mechanism, 40)]) : null;
+  if (b.mechanism && !mech) throw bad('Unknown fulfilment mechanism');
+  const qc = b.qc_code ? await one('SELECT code FROM query_categories WHERE code = $1', [str(b.qc_code, 20)]) : null;
+  if (b.qc_code && !qc) throw bad('Unknown query category');
+  const values = {
+    track: str(b.track, 10), name: str(b.name, 120), icon: str(b.icon, 8) || '🧰', description: str(b.description, 2000), example_phrases: str(b.example_phrases, 3000),
+    sla_minutes: Number(b.sla_minutes) || 120, sort_order: Number(b.sort_order) || 0, active: b.active !== false,
+    // Where it sits, how it is fulfilled, and its booking card
+    qc_code: qc?.code || null, mechanism: mech?.code || null, card: JSON.stringify(validCard(b.card || [], standardCard(mech || { behaviour: 'custom_request' }))),
+    // What the chat knows about it
+    services: str(b.services, 3000), exclusions: str(b.exclusions, 3000), timing_modes: str(b.timing_modes, 200), rate_rules: str(b.rate_rules, 3000),
+    pricing_policy: str(b.pricing_policy, 2000), ai_context: str(b.ai_context, 3000), info_answers: str(b.info_answers, 3000), fallback_message: str(b.fallback_message, 1500),
+  };
+  if (!['service', 'shop', 'both'].includes(values.track)) throw bad('Track must be service, shop or both');
+  if (!values.name) throw bad('Category name required');
+  const cols = Object.keys(values);
   const saved = await tx(async (db) => {
     const cat = id
-      ? await one(`UPDATE categories SET track=$1, name=$2, icon=$3, description=$4, example_phrases=$5, sla_minutes=$6, card_schema=$7, sort_order=$8, active=$9
-                    WHERE id=$10 RETURNING *`, [...params, id], db)
-      : await one(`INSERT INTO categories (track, name, icon, description, example_phrases, sla_minutes, card_schema, sort_order, active)
-                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`, params, db);
+      ? await one(`UPDATE categories SET ${cols.map((c, i) => `${c} = $${i + 2}`).join(', ')} WHERE id = $1 RETURNING *`, [id, ...Object.values(values)], db)
+      : await one(`INSERT INTO categories (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING *`, Object.values(values), db);
     if (!cat) throw notFound();
-    if (b.ai_context !== undefined) {
-      await one('UPDATE categories SET ai_context = $2, pricing_policy = $3, flow = $4 WHERE id = $1 RETURNING id',
-        [cat.id, str(b.ai_context, 3000), str(b.pricing_policy, 2000), JSON.stringify(validFlow(b.flow))], db);
-    }
-    // Where it sits and how it is fulfilled
-    if (b.mechanism !== undefined) {
-      const mech = b.mechanism ? await one('SELECT code FROM fulfilment_mechanisms WHERE code = $1', [str(b.mechanism, 40)], db) : null;
-      if (b.mechanism && !mech) throw bad('Unknown fulfilment mechanism');
-      const qc = b.qc_code ? await one('SELECT code FROM query_categories WHERE code = $1', [str(b.qc_code, 20)], db) : null;
-      if (b.qc_code && !qc) throw bad('Unknown query category');
-      await one(`UPDATE categories SET mechanism = $2, qc_code = $3, clarifying = $4, fallback_message = $5, rate_rules = $6, exclusions = $7, services = $8,
-                        timing_modes = $9, card_edited = card_edited OR $10 WHERE id = $1 RETURNING id`,
-        [cat.id, mech?.code || null, qc?.code || null, str(b.clarifying, 3000), str(b.fallback_message, 1500), str(b.rate_rules, 3000), str(b.exclusions, 3000),
-          str(b.services, 3000), str(b.timing_modes, 200), cardChanged], db);
-    }
     if (Array.isArray(b.subcategories)) {
       const names = b.subcategories.map((s) => str(typeof s === 'string' ? s : s.name, 120)).filter(Boolean);
       await one('UPDATE subcategories SET active = FALSE WHERE category_id = $1 RETURNING id', [cat.id], db);
@@ -161,8 +152,8 @@ async function saveCategory(id, b) {
       }
     }
     for (const s of Array.isArray(b.sub_config) ? b.sub_config : []) {
-      await one('UPDATE subcategories SET ai_context = $3, pricing_policy = $4, flow = $5 WHERE category_id = $1 AND name = $2 RETURNING id',
-        [cat.id, str(s.name, 120), str(s.ai_context, 3000), str(s.pricing_policy, 2000), JSON.stringify(validFlow(s.flow))], db);
+      await one('UPDATE subcategories SET ai_context = $3, pricing_policy = $4 WHERE category_id = $1 AND name = $2 RETURNING id',
+        [cat.id, str(s.name, 120), str(s.ai_context, 3000), str(s.pricing_policy, 2000)], db);
     }
     if (!id) {
       // A new provider category gets a code the AI can name, and is offered in every society straight away
@@ -186,19 +177,37 @@ r.get('/query-categories', async (_req, res) => {
                  (SELECT count(*)::int FROM provider_categories pc WHERE pc.category_id = c.id) AS provider_count
             FROM categories c LEFT JOIN fulfilment_mechanisms m ON m.code = c.mechanism ORDER BY c.sort_order, c.name`),
   ]);
-  res.json({ qcs, pcs });
+  const m = await many('SELECT * FROM fulfilment_mechanisms');
+  const policy = Object.fromEntries(m.map((x) => [x.code, policyFor(x)]));
+  res.json({ qcs, pcs: pcs.map((p) => ({ ...p, supply_check: policy[p.mechanism]?.supply_check || 'none' })) });
 });
 
 // No on/off: every message is welcome. What the AI is told about an area, and what to say about its gaps.
+/** "Question? | answer = PC001 | answer = PC002": a line that cannot be read would never be asked, so say so when it is saved. */
+async function checkDisambiguation(value) {
+  const codes = new Set((await many('SELECT code FROM categories')).map((c) => c.code));
+  for (const line of str(value, 2000).split('\n').map((l) => l.trim()).filter(Boolean)) {
+    const [question, ...options] = line.split('|').map((x) => x.trim()).filter(Boolean);
+    if (options.length < 2) throw bad(`"Which one?" needs a question and at least two answers, separated by | : "${question}"`);
+    for (const o of options) {
+      const code = o.match(/(?:=|→|->)\s*(PC\w+)$/i)?.[1]?.toUpperCase();
+      if (!code || !codes.has(code)) throw bad(`"Which one?": end each answer with = and a provider category code. Not clear: "${o}"`);
+    }
+  }
+}
+
 async function saveQueryCategory(code, b) {
+  await checkDisambiguation(b.disambiguation);
   const name = str(b.name, 120);
   if (!name) throw bad('Name required');
-  const vals = [name, str(b.icon, 8) || '🧰', str(b.covers, 1000), str(b.ai_context, 4000), str(b.coming_soon, 3000), str(b.not_offered, 3000), Number(b.sort_order) || 0];
-  if (code) {
-    return one('UPDATE query_categories SET name=$2, icon=$3, covers=$4, ai_context=$5, coming_soon=$6, not_offered=$7, sort_order=$8 WHERE code=$1 RETURNING *', [code, ...vals]);
-  }
+  const values = {
+    name, icon: str(b.icon, 8) || '🧰', covers: str(b.covers, 1000), ai_context: str(b.ai_context, 4000), coming_soon: str(b.coming_soon, 3000), not_offered: str(b.not_offered, 3000),
+    sort_order: Number(b.sort_order) || 0, disambiguation: str(b.disambiguation, 2000), safety: str(b.safety, 2000), info_faq: str(b.info_faq, 4000),
+  };
+  const cols = Object.keys(values);
+  if (code) return one(`UPDATE query_categories SET ${cols.map((c, i) => `${c} = $${i + 2}`).join(', ')} WHERE code = $1 RETURNING *`, [code, ...Object.values(values)]);
   const next = await one(`SELECT 'QC' || lpad((COALESCE(max(substring(code from 3)::int), 0) + 1)::text, 2, '0') AS code FROM query_categories WHERE code ~ '^QC[0-9]+$'`);
-  return one('INSERT INTO query_categories (code, name, icon, covers, ai_context, coming_soon, not_offered, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *', [next.code, ...vals]);
+  return one(`INSERT INTO query_categories (code, ${cols.join(', ')}) VALUES (${['code', ...cols].map((_, i) => `$${i + 1}`).join(', ')}) RETURNING *`, [next.code, ...Object.values(values)]);
 }
 r.post('/query-categories', async (req, res) => { const qc = await saveQueryCategory(null, req.body); clearKnowledgeCache(); res.json({ qc }); });
 r.put('/query-categories/:code', async (req, res) => {
@@ -222,19 +231,32 @@ async function saveMechanism(code, b) {
   const name = str(b.name, 120);
   if (!name) throw bad('Name required');
   if (!BEHAVIOURS[b.behaviour]) throw bad('Choose what the app does for this mechanism');
-  const fee = b.fee === '' || b.fee === null || b.fee === undefined ? null : Number(b.fee);
+  const fee = numOrNull(b.fee);
   if (fee !== null && !(fee >= 0)) throw bad('Fee must be a number');
-  const vals = [name, b.behaviour, str(b.description, 3000), str(b.resident_message, 1000), str(b.ai_guidance, 3000), JSON.stringify(validSchema(b.required_fields || [])),
-    fee, str(b.fee_note, 300), str(b.response_text, 200), b.active !== false, Number(b.sort_order) || 0, str(b.pricing_guide, 3000)];
-  if (code) {
-    return one(`UPDATE fulfilment_mechanisms SET name=$2, behaviour=$3, description=$4, resident_message=$5, ai_guidance=$6, required_fields=$7,
-                       fee=$8, fee_note=$9, response_text=$10, active=$11, sort_order=$12, pricing_guide=$13 WHERE code=$1 RETURNING *`, [code, ...vals]);
-  }
-  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 30) || 'mechanism';
-  let newCode = base;
-  for (let i = 2; await one('SELECT 1 FROM fulfilment_mechanisms WHERE code = $1', [newCode]); i++) newCode = `${base}_${i}`;
-  return one(`INSERT INTO fulfilment_mechanisms (code, name, behaviour, description, resident_message, ai_guidance, required_fields, fee, fee_note, response_text, active, sort_order, pricing_guide)
-              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`, [newCode, ...vals]);
+  const max = numOrNull(b.max_questions);
+  if (max !== null && !(max >= 0 && max <= 4)) throw bad('Habrio can ask between 0 and 4 times');
+  const supply = ['none', 'providers', 'shops', 'places'].includes(b.supply_check) ? b.supply_check : '';
+  const fallback = b.fallback_mechanism ? await one('SELECT code FROM fulfilment_mechanisms WHERE code = $1 AND code <> $2', [str(b.fallback_mechanism, 40), code || '']) : null;
+
+  // Anything left empty, or the same as the default of its behaviour, is kept empty: it follows the default
+  const base = POLICY_DEFAULTS[b.behaviour];
+  const own = (k, n) => { const v = str(b[k], n); return v === base[k] ? '' : v; };
+  const card = validCard(b.card || []);
+  if (card.some((f) => !f.type)) throw bad('Every detail of a standard card needs a type');
+  const values = {
+    name, behaviour: b.behaviour, description: str(b.description, 3000), resident_message: str(b.resident_message, 1000), ai_guidance: str(b.ai_guidance, 3000),
+    card: card.length && JSON.stringify(card) !== JSON.stringify(validCard(STANDARD_CARDS[b.behaviour])) ? JSON.stringify(card) : null,
+    fee, fee_note: str(b.fee_note, 300), response_text: str(b.response_text, 200), active: b.active !== false, sort_order: Number(b.sort_order) || 0, pricing_guide: str(b.pricing_guide, 3000),
+    conversation_rules: own('conversation_rules', 3000), max_questions: max === null || Math.round(max) === base.max_questions ? null : Math.round(max),
+    card_lead_in: own('card_lead_in', 300), confirm_label: own('confirm_label', 40), now_label: own('now_label', 30), soft_offer: own('soft_offer', 160),
+    supply_check: supply === base.supply_check ? '' : supply, fallback_mechanism: fallback?.code || null, handover_template: str(b.handover_template, 1500),
+  };
+  const cols = Object.keys(values);
+  if (code) return one(`UPDATE fulfilment_mechanisms SET ${cols.map((c, i) => `${c} = $${i + 2}`).join(', ')} WHERE code = $1 RETURNING *`, [code, ...Object.values(values)]);
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 30) || 'mechanism';
+  let newCode = slug;
+  for (let i = 2; await one('SELECT 1 FROM fulfilment_mechanisms WHERE code = $1', [newCode]); i++) newCode = `${slug}_${i}`;
+  return one(`INSERT INTO fulfilment_mechanisms (code, ${cols.join(', ')}) VALUES (${['code', ...cols].map((_, i) => `$${i + 1}`).join(', ')}) RETURNING *`, [newCode, ...Object.values(values)]);
 }
 r.post('/mechanisms', async (req, res) => { const mechanism = await saveMechanism(null, req.body); clearKnowledgeCache(); res.json({ mechanism }); });
 r.put('/mechanisms/:code', async (req, res) => {
@@ -251,15 +273,14 @@ r.get('/ai-context', async (_req, res) => {
        FROM ai_context_versions v LEFT JOIN users u ON u.id = v.author_id ORDER BY v.version DESC`);
   const published = await one(`SELECT * FROM ai_context_versions WHERE status = 'published' ORDER BY version DESC LIMIT 1`);
   const draft = await one(`SELECT * FROM ai_context_versions WHERE status = 'draft' ORDER BY version DESC LIMIT 1`);
-  const limits = await many(`SELECT key, value FROM settings WHERE key LIKE 'ai\\_%'`);
-  res.json({ published, draft, versions, limits: Object.fromEntries(limits.map((l) => [l.key, l.value])) });
+  res.json({ published, draft, versions });
 });
 
 r.get('/ai-context/:id', async (req, res) => {
   res.json({ version: await one('SELECT * FROM ai_context_versions WHERE id = $1', [intParam(req.params.id)]) });
 });
 
-const CONTEXT_KEYS = ['about_habrio', 'persona', 'in_scope', 'out_of_scope', 'self_service_rules', 'custom_request_rules', 'out_of_scope_text', 'extra_rules', 'conversation_rules'];
+const CONTEXT_KEYS = ['about_habrio', 'persona', 'custom_request_rules', 'out_of_scope_text', 'extra_rules'];
 const cleanContext = (c) => Object.fromEntries(CONTEXT_KEYS.map((k) => [k, str(c?.[k], k === 'about_habrio' ? 12000 : 6000)]));
 
 // Save the working draft (one draft at a time)
@@ -298,7 +319,7 @@ r.delete('/ai-context/draft', async (_req, res) => {
 r.post('/ai-context/test', async (req, res) => {
   const societyId = Number(req.body.societyId) || (await one('SELECT id FROM societies ORDER BY id LIMIT 1'))?.id;
   if (!societyId) throw bad('Create a society first');
-  const history = Array.isArray(req.body.history) ? req.body.history.slice(-12).map((m) => ({
+  const history = Array.isArray(req.body.history) ? req.body.history.slice(-24).map((m) => ({
     sender: m.sender, body: str(m.body, 2000), ai_outcome: m.result?.outcome, ai_payload: m.result,
   })) : [];
   const result = await routeMessage({
@@ -571,7 +592,7 @@ r.post('/pricing/plans', async (req, res) => {
   res.json({ plan: row });
 });
 
-const SETTING_KEYS = ['subscription_enabled', 'custom_response_minutes', 'assistant_incentive_per_request', 'masked_number_pool', 'ai_wrap_up_after', 'ai_confidence'];
+const SETTING_KEYS = ['subscription_enabled', 'custom_response_minutes', 'assistant_incentive_per_request', 'masked_number_pool'];
 r.put('/settings', async (req, res) => {
   for (const [k, v] of Object.entries(req.body || {})) {
     if (!SETTING_KEYS.includes(k)) continue;
@@ -653,10 +674,36 @@ r.get('/reports', async (req, res) => {
 
 // ---------------- AI logs ----------------
 r.get('/ai-logs', async (req, res) => {
+  const where = [`($1 = '' OR l.output->>'outcome' = $1 OR ($1 = 'gap' AND l.output ? 'gap'))`];
+  const params = [str(req.query.outcome, 20)];
+  // Residents' messages; the test chat and the evals only when asked for
+  where.push(req.query.tests === '1' ? 'l.is_test' : 'NOT COALESCE(l.is_test, FALSE)');
+  // Each filter looks at the decisions of the message (ai_turns): one message can hold several
+  const filters = Object.entries({ path: 'path', intent: 'intent', qc: 'qc_code', pc: 'pc_code', step: 'step', reason: 'step_reason', ladder: 'ladder_step' })
+    .map(([key, col]) => [col, str(req.query[key], 40)]).filter(([, v]) => v);
+  if (filters.length) {
+    const cond = filters.map(([col, v]) => {
+      if (col === 'ladder_step' && v === 'any') return 't.ladder_step IS NOT NULL';
+      params.push(v);
+      return `t.${col}::text = $${params.length}`;
+    });
+    where.push(`EXISTS (SELECT 1 FROM ai_turns t WHERE t.ai_log_id = l.id AND ${cond.join(' AND ')})`);
+  }
   const rows = await many(
-    `SELECT l.*, u.name AS user_name FROM ai_logs l LEFT JOIN users u ON u.id = l.user_id
-      WHERE ($1 = '' OR l.output->>'outcome' = $1 OR ($1 = 'gap' AND l.output ? 'gap')) ORDER BY l.id DESC LIMIT 200`, [str(req.query.outcome, 20)]);
-  res.json({ logs: rows });
+    `SELECT l.*, u.name AS user_name, (SELECT json_agg(t ORDER BY t.id) FROM ai_turns t WHERE t.ai_log_id = l.id) AS turns
+       FROM ai_logs l LEFT JOIN users u ON u.id = l.user_id WHERE ${where.join(' AND ')} ORDER BY l.id DESC LIMIT 200`, params);
+  const reasons = (await many('SELECT DISTINCT step_reason FROM ai_turns WHERE step_reason IS NOT NULL ORDER BY 1')).map((x) => x.step_reason);
+  res.json({ logs: rows, reasons });
+});
+
+// The life of one need: every decision the chat made about it, oldest first, with what the resident wrote
+r.get('/ai-logs/need/:id', async (req, res) => {
+  const id = str(req.params.id, 40);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw bad('Unknown need');
+  const turns = await many(
+    `SELECT t.*, l.input_text, l.output->>'reply' AS reply, l.output->>'outcome' AS outcome FROM ai_turns t LEFT JOIN ai_logs l ON l.id = t.ai_log_id WHERE t.need_id = $1 ORDER BY t.id LIMIT 100`, [id]);
+  const need = await one('SELECT n.*, c.name AS category_name, c.code AS pc_code FROM needs n LEFT JOIN categories c ON c.id = n.category_id WHERE n.id = $1', [id]);
+  res.json({ need, turns });
 });
 
 export default r;

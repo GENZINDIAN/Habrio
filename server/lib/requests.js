@@ -1,6 +1,8 @@
 // Shared logic for requests (bookings and custom requests): access checks, detail view, status changes.
 import { many, one } from '../db.js';
 import { forbidden, notFound, bad, requestCode } from './http.js';
+import { isEmpty, nameOf, readable } from './cards.js';
+import { loadCatalog, cardOf, customMechanism } from '../ai/knowledge.js';
 
 export const STATUSES = ['created', 'assigned', 'quoted', 'in_progress', 'completed', 'declined', 'cancelled', 'escalated'];
 export const OPEN_STATUSES = ['created', 'assigned', 'quoted', 'in_progress', 'escalated'];
@@ -15,10 +17,23 @@ export async function loadRequestFor(user, id, db) {
   return r;
 }
 
+/** The booking card this request was made with, so every screen labels its details the same way. */
+async function cardFields(r) {
+  const catalog = await loadCatalog();
+  const pc = r.category_id && (catalog.pcById.get(r.category_id) || await one('SELECT * FROM categories WHERE id = $1', [r.category_id]));
+  return pc ? cardOf(catalog, pc, r.type === 'custom' ? customMechanism(catalog) : undefined) : [];
+}
+
+/** What is filled in on the card, as lines of text: "Which day: Thu, 18 Dec". */
+export async function cardLines(r, skip = []) {
+  const card = r.card_data || {};
+  return (await cardFields(r)).filter((f) => f.type !== 'photo' && !skip.includes(f.key) && !isEmpty(card[f.key])).map((f) => `${nameOf(f)}: ${readable(f, card[f.key], { relative: false })}`);
+}
+
 /** Everything one screen needs about a request. Provider phone numbers are only shown to staff. */
 export async function requestDetail(id, viewer) {
   const r = await one(
-    `SELECT r.*, c.name AS category_name, c.icon AS category_icon, c.card_schema, c.track,
+    `SELECT r.*, c.name AS category_name, c.icon AS category_icon, c.track,
             u.name AS resident_name, u.phone AS resident_phone, h.flat, h.name AS household_name, t.name AS tower_name,
             s.name AS society_name, a.name AS assistant_name,
             p.name AS provider_name, p.type AS provider_type, p.phone AS provider_phone, p.rating_avg AS provider_rating, pp.name AS preferred_provider_name
@@ -36,11 +51,6 @@ export async function requestDetail(id, viewer) {
   );
   if (!r) throw notFound('Request not found');
   const isStaff = viewer.role !== 'resident';
-  if (r.category_id) {
-    const subs = await many('SELECT name FROM subcategories WHERE category_id = $1 AND active ORDER BY sort_order', [r.category_id]);
-    const { resolveSchema } = await import('../ai/router.js');
-    r.card_schema = resolveSchema(r.card_schema, subs.map((s) => s.name));
-  }
   const [events, messages, calls, rating, escalations] = await Promise.all([
     many(`SELECT e.*, u.name AS actor_name FROM status_events e LEFT JOIN users u ON u.id = e.actor_id
            WHERE e.request_id = $1 ORDER BY e.id`, [id]),
@@ -68,6 +78,7 @@ export async function requestDetail(id, viewer) {
   }
   const out = {
     ...r,
+    fields: await cardFields(r),
     handover,
     code: requestCode(r.id),
     events,

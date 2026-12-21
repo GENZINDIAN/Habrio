@@ -1,6 +1,6 @@
 /* Resident app. Scoped to .resident so the Assistant and Admin apps are unaffected. */
-.resident { --r-ink: #14201e; --r-soft: #64746f; --r-line: #e6e8e3; --r-bg: #faf9f6; --r-brand: #0f5f55; --r-tint: #eaf3f0; color: var(--r-ink); background: var(--r-bg); position: relative; }
-.resident button { font: inherit; color: inherit; cursor: pointer; }
+.resident { color: var(--r-ink); background: var(--r-bg); position: relative; }
+:where(.resident) button { font: inherit; color: inherit; cursor: pointer; }
 .resident button:focus-visible, .resident a:focus-visible { outline: 2px solid var(--r-brand); outline-offset: 2px; }
 .resident .top { background: var(--r-bg); color: var(--r-ink); border-bottom: 1px solid var(--r-line); justify-content: flex-start; gap: 10px; }
 .resident .logo, .resident .avatar { width: 36px; height: 36px; border-radius: 11px; background: var(--r-brand); color: #fff; display: grid; place-items: center; font-weight: 700; flex: none; }
@@ -18,11 +18,6 @@
 .resident .welcome h1 { font-size: 1.65rem; line-height: 1.2; letter-spacing: -.02em; margin: 8px 0 6px; }
 .resident .welcome p { color: var(--r-soft); margin: 0; }
 .resident h4 { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--r-soft); margin: 20px 0 8px; }
-.resident .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.resident .tile { background: #fff; border: 1px solid var(--r-line); border-radius: 16px; padding: 12px 8px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: .76rem; line-height: 1.25; text-align: center; color: var(--r-ink); transition: border-color .15s, transform .15s; }
-.resident .tile:hover { border-color: var(--r-brand); transform: translateY(-1px); text-decoration: none; }
-.resident .tile span { font-size: 1.6rem; }
-.resident .suggest { width: 100%; display: flex; justify-content: space-between; align-items: center; background: none; border: none; border-bottom: 1px solid var(--r-line); padding: 11px 2px; text-align: left; }
 
 .resident .msg { white-space: pre-wrap; word-wrap: break-word; }
 .resident .msg small { display: block; color: var(--r-soft); font-size: .72rem; }
@@ -31,36 +26,9 @@
 .resident .ai-turn { display: flex; flex-direction: column; gap: 10px; }
 .resident .typing span { background: var(--r-brand); }
 
-.resident .ask, .resident .bk, .resident .shops { background: #fff; border: 1px solid var(--r-line); border-radius: 18px; box-shadow: 0 6px 20px rgba(20, 32, 30, .06); overflow: hidden; }
-.resident .ask-head { display: flex; justify-content: space-between; gap: 10px; padding: 13px 14px 9px; }
-.resident .ask-head span { color: var(--r-soft); font-size: .76rem; white-space: nowrap; }
-.resident .ask-row { width: 100%; display: flex; align-items: center; gap: 12px; padding: 11px 14px; background: none; border: none; border-top: 1px solid var(--r-line); text-align: left; transition: background .12s; }
-.resident .ask-row:hover { background: var(--r-tint); }
-.resident .ask-num { width: 24px; height: 24px; border-radius: 7px; background: var(--r-tint); color: var(--r-brand); display: grid; place-items: center; font-size: .76rem; font-weight: 700; flex: none; }
-.resident .ask-text { flex: 1; }
-.resident .ask-text small { display: block; color: var(--r-soft); font-size: .78rem; }
-.resident .ask-photo { padding: 10px 14px; border-top: 1px solid var(--r-line); }
-.resident .ask-foot { display: flex; justify-content: space-between; border-top: 1px solid var(--r-line); background: var(--r-bg); }
-.resident .ask-foot button { background: none; border: none; padding: 10px 14px; color: var(--r-soft); font-size: .82rem; }
-
-.resident .bk { padding: 14px; }
-.resident .bk-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--r-line); }
-.resident .bk-head small { display: block; color: var(--r-soft); font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; }
-.resident .bk-head b { font-size: 1.05rem; }
-.resident .urgent { background: #fde8e6; color: #a5281c; font-size: .72rem; font-weight: 700; padding: 3px 9px; border-radius: 99px; }
-.resident .bk-field { margin-top: 14px; }
-.resident .bk-label { font-size: .82rem; font-weight: 600; margin-bottom: 6px; }
-.resident .bk-label b { color: #c2410c; }
-.resident .pills { display: flex; flex-wrap: wrap; gap: 6px; }
-.resident .pill { background: #fff; border: 1px solid var(--r-line); border-radius: 99px; padding: 7px 13px; font-size: .84rem; }
-.resident .pill.on { background: var(--r-brand); border-color: var(--r-brand); color: #fff; }
-.resident .pills input[type='date'] { width: auto; border-radius: 99px; padding: 6px 12px; font-size: .84rem; }
-.resident .bk-price { margin-top: 14px; background: var(--r-tint); border-radius: 12px; padding: 9px 12px; font-size: .82rem; }
-.resident .cta { width: 100%; margin-top: 14px; background: var(--r-brand); color: #fff; border: none; border-radius: 14px; padding: 13px; font-weight: 700; }
-.resident .cta:disabled { opacity: .5; cursor: default; }
+.resident .shops { background: #fff; border: 1px solid var(--r-line); border-radius: 18px; box-shadow: 0 6px 20px rgba(20, 32, 30, .06); overflow: hidden; }
 .resident .linkish { width: 100%; background: none; border: none; color: var(--r-brand); padding: 9px 0 0; font-size: .85rem; }
 .resident .system-note { display: flex; align-items: center; gap: 6px; background: var(--r-tint); color: var(--r-brand); border-radius: 12px; padding: 8px 12px; align-self: stretch; }
-.resident .raised { border-radius: 14px; }
 
 .resident .composer { padding: 8px 12px 10px; }
 .resident .composer form { display: flex; align-items: center; gap: 4px; background: #fff; border: 1px solid var(--r-line); border-radius: 26px; padding: 5px; box-shadow: 0 4px 16px rgba(20, 32, 30, .07); }
@@ -93,7 +61,6 @@
 .resident .sheet { width: 100%; max-height: 85%; overflow-y: auto; background: #fff; border-radius: 22px 22px 0 0; padding: 14px 16px 20px; animation: rise .22s ease-out; }
 .resident .sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .resident .sheet-head h3 { margin: 0; }
-.resident .sheet .ask { box-shadow: none; }
 .resident .round { width: 30px; height: 30px; border-radius: 50%; border: none; background: var(--r-bg); display: grid; place-items: center; }
 .resident .line { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; }
 .resident .line.total { border-top: 1px solid var(--r-line); margin-top: 4px; }
@@ -102,18 +69,6 @@
 .resident .panel { border-color: var(--r-line); border-radius: 16px; }
 .resident .detail .btn, .resident .pad .btn { border-radius: 12px; }
 
-/* Booking card: the summary comes first, only what is missing is asked */
-.resident .bk-sum { margin: 12px 0 0; display: grid; gap: 8px; }
-.resident .bk-sum > div { display: grid; grid-template-columns: 38% 1fr; gap: 10px; align-items: baseline; }
-.resident .bk-sum dt { color: var(--r-soft); font-size: .8rem; }
-.resident .bk-sum dd { margin: 0; font-weight: 600; word-break: break-word; }
-.resident .bk-more { margin-top: 12px; border-top: 1px dashed var(--r-line); padding-top: 8px; }
-.resident .bk-more summary { color: var(--r-brand); font-size: .84rem; cursor: pointer; list-style: none; }
-.resident .bk-more summary::-webkit-details-marker { display: none; }
-.resident .bk-note { margin-top: 12px; font-size: .8rem; color: var(--r-soft); }
-.resident .bk-links { display: flex; justify-content: space-between; gap: 10px; }
-.resident .bk-links .linkish { width: auto; }
-.resident .cta.ghost { background: #fff; color: var(--r-brand); border: 1px solid var(--r-brand); }
 
 /* Emergency banner */
 .resident .emergency { background: #fff1f0; border: 1px solid #f4b4ae; border-radius: 18px; padding: 14px; color: #7a1a12; }
@@ -123,9 +78,10 @@
 .resident .emergency ol { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 4px; font-size: .9rem; }
 
 
-/* Home screen: greeting, chat box, recent chats, categories, active and scheduled requests */
+/* Home screen: greeting, chat box, active and scheduled requests, recent chats */
 .resident .home { padding: 16px 16px 28px; }
-.resident .home h1 { font-size: 1.65rem; line-height: 1.2; letter-spacing: -.02em; margin: 8px 0 14px; }
+.resident .home h1 { font-size: 1.65rem; line-height: 1.2; letter-spacing: -.02em; margin: 8px 0 6px; }
+.resident .home-lead { color: var(--r-soft); margin: 0 0 14px; }
 .resident .home-ask { display: flex; align-items: center; gap: 4px; background: #fff; border: 1px solid var(--r-line); border-radius: 26px; padding: 5px; box-shadow: 0 4px 16px rgba(20, 32, 30, .07); }
 .resident .home-ask:focus-within { border-color: var(--r-brand); }
 .resident .home-ask > input { flex: 1; min-width: 0; border: none; box-shadow: none; background: none; }
@@ -161,7 +117,7 @@
 .resident .tag.soon { background: #fff7e6; border-color: #f3d9a4; color: #8a5a00; }
 
 /* Nearby places, each with its price list (view only) */
-.resident .places { list-style: none; margin: 4px 0 0; padding: 0; }
+.resident .places { list-style: none; margin: 0; padding: 0 16px; }
 .resident .places li { padding: 11px 0; border-bottom: 1px solid var(--r-line); }
 .resident .places li:last-child { border-bottom: none; }
 .resident .linkish.small { width: auto; padding: 6px 0 0; font-size: .8rem; }
@@ -169,7 +125,6 @@
 
 /* A cart Habrio filled from the resident's list */
 .resident .cart-preview .line { font-size: .92rem; }
-.resident .cart-preview .bk-head { margin-bottom: 6px; }
 
 /* The store */
 .resident .store-head { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
@@ -199,3 +154,35 @@
 .resident .msg.ai .said:last-child { margin-bottom: 0; }
 .resident .msg.ai .said-list { margin: 2px 0 8px; padding-left: 20px; display: grid; gap: 3px; }
 .resident .msg.ai .said-list:last-child { margin-bottom: 0; }
+
+/* The button under a sheet or a page, not inside a card */
+.resident .sheet .cta, .resident .ai-turn > .cta { margin-top: 14px; }
+.resident .sheet .bk-rows { padding: 0; }
+
+/* A booking card once the chat has moved on: one line that opens it again, or leads to tracking it */
+.resident .mini { width: 100%; display: flex; align-items: center; gap: 11px; padding: 9px 12px 9px 9px; background: #fff; border: 1px solid var(--r-line); border-radius: 16px; text-align: left; color: var(--r-ink); }
+.resident .mini:hover { border-color: var(--r-brand); text-decoration: none; }
+.resident .mini .bk-ico { width: 36px; height: 36px; border-radius: 11px; background: var(--r-tint); font-size: 1.1rem; }
+.resident .mini-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.resident .mini-text b { font-size: .92rem; }
+.resident .mini-text b i { margin-left: 7px; padding: 2px 8px; border-radius: 99px; background: #f1f2ee; color: var(--r-soft); font-style: normal; font-size: .68rem; font-weight: 600; white-space: nowrap; }
+.resident .mini-text small { color: var(--r-soft); font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resident .mini-text small.warn { color: #9a4a10; }
+.resident .mini-go { flex: none; display: inline-flex; align-items: center; gap: 2px; color: var(--r-brand); font-size: .84rem; font-weight: 600; }
+.resident .mini.done .bk-ico, .resident .mini.done b i { background: #dff1e6; color: #17603a; }
+.resident .bk-head .linkish { width: auto; padding: 4px 0 4px 8px; }
+
+/* Confirmed: what was booked, and where to follow it */
+.resident .booked { border-color: #bfdccb; }
+.resident .booked-head { display: flex; align-items: center; gap: 12px; padding: 16px; background: #e8f5ed; }
+.resident .booked-head > div { flex: 1; min-width: 0; }
+.resident .booked-head b { display: block; font-size: 1.08rem; letter-spacing: -.01em; }
+.resident .booked-head small { color: #3d6650; font-size: .82rem; }
+.resident .booked-tick { flex: none; width: 40px; height: 40px; border-radius: 50%; background: #1b7a48; color: #fff; display: grid; place-items: center; }
+.resident .booked-what { margin: 0; padding: 12px 16px 0; display: grid; gap: 9px; }
+.resident .booked-what dt { color: var(--r-soft); font-size: .78rem; }
+.resident .booked-what dd { margin: 1px 0 0; font-weight: 600; }
+.resident .booked-next { margin: 12px 16px 0; color: var(--r-soft); font-size: .84rem; line-height: 1.45; }
+.resident .booked-go .cta { display: flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; }
+.resident .booked-go > div { display: flex; gap: 8px; margin-top: 8px; }
+.resident .booked-go > div .cta { padding: 11px 8px; font-size: .86rem; font-weight: 600; }

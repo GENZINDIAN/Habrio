@@ -111,9 +111,14 @@ export async function callGeminiJSON(input) {
 }
 
 // Routing and chatting do not need long reasoning: a minimal thinking level answers in a second or two instead of five to ten.
-let thinkingWorks = true;
+// A model that refuses the level asked for gets "low" instead, then none; what worked is remembered for each model.
+const thinkingFor = new Map();
+const LOWER = { minimal: 'low', low: null, medium: 'low', high: 'low' };
 
-async function callOnce({ system, parts, temperature = 0.3, thinking = process.env.AI_THINKING || 'minimal', deadline, signal }) {
+async function callOnce(input) {
+  const { system, parts, temperature = 0.3, deadline, signal } = input;
+  const { geminiModel: model } = config;
+  const thinking = thinkingFor.has(model) ? thinkingFor.get(model) : process.env.AI_THINKING || 'minimal';
   const timeLeft = Math.min(CALL_TIMEOUT_MS, (deadline ?? Infinity) - Date.now());
   if (timeLeft < 1500) throw new Error('AI time budget for this message is used up');
   const { url, headers } = await endpoint();
@@ -123,7 +128,7 @@ async function callOnce({ system, parts, temperature = 0.3, thinking = process.e
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
       contents: [{ role: 'user', parts }],
-      generationConfig: { responseMimeType: 'application/json', temperature, ...(thinking && thinkingWorks ? { thinkingConfig: { thinkingLevel: thinking } } : {}) },
+      generationConfig: { responseMimeType: 'application/json', temperature, ...(thinking ? { thinkingConfig: { thinkingLevel: thinking } } : {}) },
     }),
     signal: signal ? AbortSignal.any([AbortSignal.timeout(timeLeft), signal]) : AbortSignal.timeout(timeLeft),
   });
@@ -131,10 +136,11 @@ async function callOnce({ system, parts, temperature = 0.3, thinking = process.e
     const body = await res.text();
     let msg = body.slice(0, 400);
     try { msg = JSON.parse(body).error?.message || msg; } catch { /* keep raw text */ }
-    // A model that does not know the thinking setting: stop sending it and try again plainly
-    if (res.status === 400 && /thinking/i.test(msg) && thinkingWorks) {
-      thinkingWorks = false;
-      return callOnce({ system, parts, temperature, thinking, deadline, signal });
+    // A model that does not know this thinking level: one step down and try again. Several calls can run at the same
+    // time, so each one steps down from the level it sent itself.
+    if (res.status === 400 && /thinking/i.test(msg) && thinking) {
+      thinkingFor.set(model, LOWER[thinking] ?? null);
+      return callOnce(input);
     }
     throw new Error(`Gemini error ${res.status}: ${msg}`);
   }
@@ -142,19 +148,25 @@ async function callOnce({ system, parts, temperature = 0.3, thinking = process.e
   const cand = data.candidates?.[0];
   const text = (cand?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('').trim();
   if (!text) throw new Error(`Gemini returned no text (finishReason: ${cand?.finishReason || data.promptFeedback?.blockReason || 'unknown'})`);
-  return parseLooseJSON(text);
+  const answer = parseLooseJSON(text);
+  // One object was asked for: now and then it comes wrapped in a list
+  return Array.isArray(answer) && answer.length === 1 && answer[0] && typeof answer[0] === 'object' ? answer[0] : answer;
 }
 
 /** JSON, even when the model wraps it in text or code fences. A broken answer throws one known error, which is retried. */
-function parseLooseJSON(text) {
+export function parseLooseJSON(text) {
   try {
     return JSON.parse(text);
   } catch {
     const start = text.indexOf('{');
     const end = text.lastIndexOf('}');
-    try {
-      if (start >= 0 && end > start) return JSON.parse(text.slice(start, end + 1));
-    } catch { /* fall through */ }
+    const body = start >= 0 && end > start ? text.slice(start, end + 1) : '';
+    // Slips the models really make: a stray quote after a number (0.95"), a comma before a closing bracket
+    for (const t of [body, body.replace(/(:\s*-?\d+(?:\.\d+)?)"(?=\s*[,}\]])/g, '$1').replace(/,(?=\s*[}\]])/g, '')]) {
+      try {
+        if (t) return JSON.parse(t);
+      } catch { /* try the next reading */ }
+    }
     throw new Error('AI answer was not valid JSON');
   }
 }

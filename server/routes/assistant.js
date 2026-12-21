@@ -4,7 +4,7 @@ import { Router } from 'express';
 import { many, one, tx } from '../db.js';
 import { requireRole } from '../auth.js';
 import { bad, intParam, str, requestCode, normalizePhone } from '../lib/http.js';
-import { loadRequestFor, changeStatus, logEvent, suggestPremium, getSetting, OPEN_STATUSES, STATUSES } from '../lib/requests.js';
+import { cardLines, loadRequestFor, changeStatus, logEvent, suggestPremium, getSetting, OPEN_STATUSES, STATUSES } from '../lib/requests.js';
 
 const r = Router();
 r.use(requireRole('assistant'));
@@ -207,10 +207,11 @@ r.get('/requests/:id/provider-message', async (req, res) => {
        FROM requests r JOIN providers p ON p.id = r.assigned_provider_id JOIN households h ON h.id = r.household_id
        LEFT JOIN towers t ON t.id = h.tower_id JOIN societies s ON s.id = r.society_id WHERE r.id = $1`, [id]);
   const lines = (request.order_items || []).filter((l) => !l.unavailable);
-  const card = lines.length
-    ? `${lines.map((l) => `${l.qty} x ${l.name}${l.unit ? ` (${l.unit})` : ''}`).join('\n')}${request.order_note ? `\nNote: ${request.order_note}` : ''}${request.card_data?.delivery_slot ? `\nDeliver: ${request.card_data.delivery_slot}` : ''}${request.card_data?.payment ? `\nPayment: ${request.card_data.payment}` : ''}`
-    : Object.entries(request.card_data || {}).filter(([k]) => k !== 'photos' && k !== 'prescription')
-      .map(([k, v]) => `${k.replace(/_/g, ' ')}: ${Array.isArray(v) ? v.join(', ') : v}`).join('\n');
+  const card = [
+    ...lines.map((l) => `${l.qty} x ${l.name}${l.unit ? ` (${l.unit})` : ''}`),
+    ...(request.order_note ? [`Note: ${request.order_note}`] : []),
+    ...(await cardLines(request, lines.length ? ['items'] : [])),
+  ].join('\n');
   const text = `Habrio ${lines.length ? 'order' : 'job'} ${requestCode(id)}\n${request.title}\nAt: ${d.society}, ${d.tower || ''} ${d.flat}\n${card}\nPlease confirm by replying to this message.`;
   res.json({ text, whatsappUrl: `https://wa.me/91${d.phone}?text=${encodeURIComponent(text)}` });
 });

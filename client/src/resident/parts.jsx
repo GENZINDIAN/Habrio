@@ -1,7 +1,6 @@
-// Resident-app building blocks: icons, option list, booking fields, bottom sheet.
+// Resident-app building blocks: icons, bottom sheet, shop rows, the cart on this device.
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { PhotoPicker } from '../shared/ui.jsx';
 
 const PATHS = {
   home: 'M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10',
@@ -20,74 +19,6 @@ export function Icon({ name, size = 20 }) {
       <path d={PATHS[name]} />
     </svg>
   );
-}
-
-export const money = (n) => `₹${Number(n).toLocaleString('en-IN')}`;
-
-/** A list to pick from (the category picker on the home screen). The chat itself has no option lists: residents type. */
-export function Options({ title, step, options, onPick, onType, onSkip, children }) {
-  return (
-    <div className="ask">
-      {title && (
-        <div className="ask-head">
-          <b>{title}</b>
-          {step?.total > 1 && <span>{step.number} of {step.total}</span>}
-        </div>
-      )}
-      {options.map((o, i) => (
-        <button key={o.label} type="button" className="ask-row" onClick={() => onPick(o.label)}>
-          <span className="ask-num">{i + 1}</span>
-          <span className="ask-text">{o.label}{o.description && <small>{o.description}</small>}</span>
-          <Icon name="arrow" size={16} />
-        </button>
-      ))}
-      {children}
-      {(onType || onSkip) && (
-        <div className="ask-foot">
-          {onType && <button type="button" onClick={onType}>Type something else</button>}
-          {onSkip && <button type="button" onClick={onSkip}>Skip</button>}
-        </div>
-      )}
-    </div>
-  );
-}
-
-const isoDay = (offset) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + offset * 86400000));
-
-/** Booking card fields with tap-to-choose pills instead of dropdowns. */
-export function Fields({ schema, value, onChange, client }) {
-  const set = (k, v) => onChange({ ...value, [k]: v });
-  return schema.map((f) => {
-    const v = value[f.key];
-    let input;
-    if (f.type === 'choice') {
-      input = (
-        <div className="pills">
-          {(f.options || []).map((o) => (
-            <button key={o} type="button" className={`pill ${v === o ? 'on' : ''}`} aria-pressed={v === o} onClick={() => set(f.key, v === o ? '' : o)}>{o}</button>
-          ))}
-        </div>
-      );
-    } else if (f.type === 'date') {
-      input = (
-        <div className="pills">
-          {[['Today', isoDay(0)], ['Tomorrow', isoDay(1)]].map(([label, d]) => (
-            <button key={label} type="button" className={`pill ${v === d ? 'on' : ''}`} onClick={() => set(f.key, d)}>{label}</button>
-          ))}
-          <input type="date" aria-label={f.label} min={isoDay(0)} value={v || ''} onChange={(e) => set(f.key, e.target.value)} />
-        </div>
-      );
-    } else if (f.type === 'textarea') input = <textarea rows={2} aria-label={f.label} value={v || ''} onChange={(e) => set(f.key, e.target.value)} />;
-    else if (f.type === 'items') input = <textarea rows={4} aria-label={f.label} placeholder={'2 litres milk\n1 bread'} value={Array.isArray(v) ? v.join('\n') : v || ''} onChange={(e) => set(f.key, e.target.value.split('\n'))} />;
-    else if (f.type === 'photo') input = <PhotoPicker client={client} value={v || []} onChange={(urls) => set(f.key, urls)} />;
-    else input = <input type={f.type === 'number' ? 'number' : 'text'} aria-label={f.label} value={v ?? ''} onChange={(e) => set(f.key, e.target.value)} />;
-    return (
-      <div key={f.key} className="bk-field">
-        <div className="bk-label">{f.label}{f.required && <b> *</b>}</div>
-        {input}
-      </div>
-    );
-  });
 }
 
 export function Sheet({ title, onClose, children }) {

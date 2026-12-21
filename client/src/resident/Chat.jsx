@@ -1,37 +1,34 @@
 // The resident's chat with Habrio. A natural conversation: the resident types, and under Habrio's question there
 // may be a few suggestion chips, like the follow-ups in Claude or Gemini, only when they help answer it. The booking
-// card appears only when the resident asks for it, already filled in; the go-ahead chip shows only when it is clear
-// they want it. One message can hold several needs: a cart for each shop and places to go come at once, anything
-// that needs a conversation comes one at a time ("Next: …"). Other endings: nearby places (with their prices), a
-// custom request for a Habrio Assistant, a note about a service Habrio does not offer (yet), an emergency banner.
+// card opens only when the resident asks for it: the "Book now" chip, or "book me a plumber". It comes filled in, and
+// what is still needed can be typed or picked on it: one card for every category (shared/card.jsx), with the details its
+// fulfilment needs. A booking is in the chat once: when the conversation goes on its card folds into one line, a changed
+// card comes up again at the bottom instead of the old one, and once confirmed it becomes "Booked" with a way to track it.
+// A shop delivery is a store and a cart instead, places nearby are a list, an emergency a banner.
+// One message can hold several needs: carts and places come at once, anything that needs a conversation comes one at a
+// time ("Next: …").
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useSession } from '../shared/Login.jsx';
-import { Icon, Options, Fields, Sheet, ShopList, money, writeCart } from './parts.jsx';
-import { Photos, PhotoPicker, useAction, useLoad, Loading, ErrorNote, toast } from '../shared/ui.jsx';
-import { Categories } from './Home.jsx';
+import { Icon, ShopList, writeCart } from './parts.jsx';
+import { Photos, PhotoPicker, StatusBadge, useAction, useLoad, Loading, ErrorNote, toast, rupees } from '../shared/ui.jsx';
+import { CardHead, CardFields, plainName, stillNeeded } from '../shared/card.jsx';
+import { isEmpty, readable } from '../../../server/lib/cards.js';
 
-const SHOWN = ['service', 'custom', 'self_service', 'cart', 'not_offered', 'emergency'];
+const SHOWN = ['service', 'custom', 'self_service', 'cart', 'emergency'];
 
 /**
- * Which earlier cards a newer one replaces ("Updated below"): only a card for the same need, or a cart from the same
- * shop. One message can hold several needs, so a cart from the kirana store never hides the one from the fish shop.
- * Chats from before needs were tracked fall back to: a newer card replaces the older ones of the same topic.
+ * Which earlier cards are gone because a newer one took their place: only a card for the same need, or a cart from the
+ * same shop. The card of another booking stays where it was left.
  */
 function replacedCards(messages) {
   const replaced = new Set();
   const bySlot = new Map();
-  let legacy = [];
   for (const m of messages) {
     const p = m.ai_payload || {};
-    if (m.sender === 'system' || p.new_topic) legacy = [];
     if (!SHOWN.includes(m.ai_outcome)) continue;
-    const slot = m.ai_outcome === 'cart' && p.cart?.shop ? `shop:${p.cart.shop.id}` : p.need?.id ? `need:${p.need.id}` : null;
-    if (!slot) {
-      legacy.forEach((id) => replaced.add(id));
-      legacy = [m.id];
-      continue;
-    }
+    const slot = m.ai_outcome === 'cart' && p.cart?.shop ? `shop:${p.cart.shop.id}` : p.need?.id && `need:${p.need.id}`;
+    if (!slot) continue;
     if (bySlot.has(slot)) replaced.add(bySlot.get(slot));
     bySlot.set(slot, m.id);
   }
@@ -47,12 +44,12 @@ export default function Chat() {
   const location = useLocation();
   const navigate = useNavigate();
   const { data, error, loading, setData } = useLoad(() => client.get(`/resident/conversation${id ? `?id=${id}` : ''}`), [id]);
-  const home = useLoad(() => client.get('/resident/home'));
   const [text, setText] = useState('');
   const [photos, setPhotos] = useState([]);
   const [thinking, setThinking] = useState(false);
   const bottom = useRef(null);
   const input = useRef(null);
+  const draft = useRef(null); // what is filled in on the open booking card: sent along, so typing a detail does not lose it
 
   // Follow the conversation. A tall answer (a booking card) is shown from its top.
   useEffect(() => {
@@ -71,7 +68,8 @@ export default function Chat() {
     setPhotos([]);
     setThinking(true);
     try {
-      const r = await client.post('/resident/chat', { text: msgText, photos: msgPhotos, hint, conversationId: data.conversation.id });
+      const r = await client.post('/resident/chat', { text: msgText, photos: msgPhotos, hint: draft.current ? { ...hint, draft: draft.current } : hint, conversationId: data.conversation.id });
+      draft.current = null; // Habrio has it now
       setData((d) => ({
         ...d,
         // the emergency alert also marks the AI message as raised, so replace it in place
@@ -103,32 +101,32 @@ export default function Chat() {
     navigate(`/resident/chat/${r.conversation.id}`);
   };
 
-  // After a request is raised, mark the message and add the note the server wrote for it
-  const onRaised = (messageId, request, note) => {
+  // After a request is raised, its card gives way to the confirmation the server wrote, at the bottom of the chat
+  const onRaised = (messageId, { request, message }) => {
+    draft.current = null;
     setData((d) => ({
       ...d,
       messages: [
         ...d.messages.map((m) => (m.id === messageId ? { ...m, request_id: request.id } : m)),
-        { id: `sys-${request.id}`, sender: 'system', body: note || `Request ${request.code} created. Our Assistant will pick it up shortly.`, request_id: request.id },
+        message,
       ],
     }));
   };
 
-  const [picking, setPicking] = useState(null);
-
   if (loading) return <Loading />;
   if (error) return <ErrorNote error={error} />;
   const messages = data.messages;
-  const areas = home.data?.areas || [];
   const last = messages[messages.length - 1];
   const hint = last?.ai_outcome === 'follow_up' ? last.ai_payload?.input_hint : null;
   const photoAsked = last?.ai_outcome === 'follow_up' && last.ai_payload?.ask_photo;
   // A card is out of date once a later message about the same need (or from the same shop) shows a newer one
   const replaced = replacedCards(messages);
+  // How often the resident went on typing after each message: a card that is not the latest thing folds up
+  const since = messages.map((_, i) => messages.slice(i + 1).filter((x) => x.sender === 'resident').length);
   // Chips under the latest message only: Habrio's suggestions, or after an order or booking, the next need waiting
   const latestAi = [...messages].reverse().find((m) => m.sender === 'ai');
   const chips = thinking ? []
-    : last?.sender === 'ai' && !last.request_id ? [...(last.ai_payload?.suggestions || []), ...(last.ai_payload?.actions || []).map((a) => ({ ...a, kind: a.kind || 'card' }))]
+    : last?.sender === 'ai' && !last.request_id ? last.ai_payload?.suggestions || []
       : last?.sender === 'system' && latestAi?.ai_payload?.queue?.length ? [nextChip(latestAi.ai_payload.queue[0])] : [];
 
   return (
@@ -137,9 +135,9 @@ export default function Chat() {
         <Link to="/resident" className="back"><Icon name="back" size={16} /> Home</Link>
       </div>
       <div className="chat-scroll">
-        {messages.length === 0 && <Welcome areas={areas} onPick={setPicking} />}
-        {messages.map((m) => (
-          <Message key={m.id} m={m} client={client} onRaised={onRaised} onSend={(t, h) => send(t, [], h)} replaced={replaced.has(m.id)} />
+        {messages.length === 0 && <Welcome />}
+        {messages.map((m, i) => (
+          <Message key={m.id} m={m} since={since[i]} client={client} onRaised={onRaised} onSend={(t, h) => send(t, [], h)} onDraft={(d) => { draft.current = d; }} replaced={replaced.has(m.id)} />
         ))}
         {chips.length > 0 && <Chips chips={chips} onSend={(t, h) => send(t, [], h)} />}
         {thinking && <div className="msg ai typing"><span /><span /><span /></div>}
@@ -154,23 +152,16 @@ export default function Chat() {
           <button className="send" aria-label="Send" disabled={thinking || (!text.trim() && !photos.length)}><Icon name="send" /></button>
         </form>
       </div>
-      {picking && (
-        <Sheet title={`${picking.icon} ${picking.name}`} onClose={() => setPicking(null)}>
-          <Options options={picking.types.map((t) => ({ label: t.name, code: t.code }))}
-            onPick={(label) => { setPicking(null); send(label, [], { pc: picking.types.find((t) => t.name === label)?.code }); }} />
-        </Sheet>
-      )}
     </div>
   );
 }
 
-function Welcome({ areas, onPick }) {
+function Welcome() {
   const { user } = useSession();
   return (
     <div className="welcome">
       <h1>Hi {user.name.split(' ')[0]},<br />what can I sort out?</h1>
-      <p>Type it in your own words, or send a photo. You can also start from a category below.</p>
-      <Categories areas={areas} onPick={onPick} />
+      <p>Type it in your own words, or send a photo.</p>
     </div>
   );
 }
@@ -215,7 +206,7 @@ function Words({ text }) {
     : <p key={i} className="said">{b.text}</p>));
 }
 
-function Message({ m, client, onRaised, onSend, replaced }) {
+function Message({ m, since, client, onRaised, onSend, onDraft, replaced }) {
   const navigate = useNavigate();
   if (m.sender === 'resident') {
     return (
@@ -226,6 +217,7 @@ function Message({ m, client, onRaised, onSend, replaced }) {
     );
   }
   if (m.sender === 'system') {
+    if (m.request && !m.request.emergency) return <Booked m={m} folded={since > 0} />;
     return (
       <div className="system-note">
         <Icon name="check" size={14} /> {m.body} {m.request_id && <Link to={`/resident/requests/${m.request_id}`}>Track</Link>}
@@ -243,13 +235,12 @@ function Message({ m, client, onRaised, onSend, replaced }) {
           {String(p.engine || '').includes('fallback') && <small>Simple matching (AI is off)</small>}
         </div>
       )}
-      {replaced && !m.request_id ? <div className="soft">Updated below</div> : (
+      {/* Replaced by a newer card, or confirmed: it shows further down */}
+      {!replaced && !(m.request_id && m.ai_outcome !== 'emergency') && (
         <>
-          {m.ai_outcome === 'service' && <BookingCard m={m} client={client} onRaised={onRaised} />}
+          {['service', 'custom'].includes(m.ai_outcome) && <BookingCard m={m} since={since} client={client} onRaised={onRaised} onDraft={onDraft} onSend={onSend} />}
           {m.ai_outcome === 'cart' && <CartPreview m={m} />}
           {m.ai_outcome === 'self_service' && <SelfService m={m} />}
-          {m.ai_outcome === 'custom' && <CustomCard m={m} client={client} onRaised={onRaised} />}
-          {m.ai_outcome === 'not_offered' && <NotOffered m={m} client={client} onRaised={onRaised} onSend={onSend} />}
           {m.ai_outcome === 'emergency' && <Emergency m={m} />}
         </>
       )}
@@ -262,94 +253,109 @@ function Message({ m, client, onRaised, onSend, replaced }) {
   );
 }
 
-function Raised({ id, label = 'Request raised' }) {
-  return <div className="raised">✓ {label} · <Link to={`/resident/requests/${id}`}>Track it</Link></div>;
+/** What each kind of card is called, what its button says when the admin has not written one, and what it is once sent. */
+const KINDS = {
+  live_booking: { sub: 'Booking', button: 'Confirm booking', done: 'Booked', title: 'Your booking is confirmed', track: 'Track booking' },
+  provider_request: { sub: 'Request', button: 'Send request', done: 'Request sent', title: 'Your request is sent', track: 'Track request' },
+  shop_delivery: { sub: 'Order', button: 'Place order', done: 'Order placed', title: 'Your order is placed', track: 'Track order' },
+  custom_request: { sub: 'Custom request', button: 'Send to a Habrio Assistant', done: 'Request sent', title: 'Your request is sent', track: 'Track request' },
+};
+
+/** A card folded into one line, once the conversation has moved on. */
+function Folded({ icon, title, tag, line, warn, action, ...rest }) {
+  const body = (
+    <>
+      <span className="bk-ico" aria-hidden="true">{icon || '🏠'}</span>
+      <span className="mini-text"><b>{title}{tag && <i>{tag}</i>}</b>{line && <small className={warn ? 'warn' : ''}>{line}</small>}</span>
+      <span className="mini-go">{action} <Icon name="arrow" size={14} /></span>
+    </>
+  );
+  return rest.to ? <Link className="mini done" to={rest.to}>{body}</Link> : <button type="button" className="mini" onClick={rest.onClick}>{body}</button>;
 }
 
-const isEmpty = (v) => v === undefined || v === null || String(v).trim() === '' || (Array.isArray(v) && !v.some((x) => String(x).trim()));
-const isoDay = (offset) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + offset * 86400000));
-
-/** A value as a person would read it: "Today", "Tomorrow", a list joined with commas. */
-function readable(f, v) {
-  if (f.type === 'date') {
-    if (v === isoDay(0)) return 'Today';
-    if (v === isoDay(1)) return 'Tomorrow';
-    return new Date(`${v}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
-  }
-  return Array.isArray(v) ? v.join(', ') : String(v);
+/** Confirmed: what was booked, what happens next, and the buttons to follow it. One line once the chat has moved on. */
+function Booked({ m, folded }) {
+  const r = m.request;
+  const kind = KINDS[r.behaviour] || KINDS.live_booking;
+  const to = `/resident/requests/${r.id}`;
+  const name = r.category_name && !/custom request/i.test(r.category_name) ? plainName(r.category_name) : 'Habrio Assistant';
+  const value = (k) => r.details.find((d) => d.key === k)?.value;
+  const when = [value('preferred_date'), plainName(value('time_window'))].filter(Boolean).join(', ');
+  if (folded) return <Folded to={to} icon={r.category_icon || '✨'} title={name} tag={r.status === 'created' ? kind.done : null} line={[r.status !== 'created' && STATUS_LINE[r.status], when, r.code].filter(Boolean).join(' · ')} action="Track" />;
+  // The job itself and when it is: the rest is on the tracking page
+  const job = r.details.filter((d) => !['preferred_date', 'time_window', 'notes', 'payment'].includes(d.key)).slice(0, 2);
+  return (
+    <div className="bk booked" role="status">
+      <div className="booked-head">
+        <span className="booked-tick"><Icon name="check" size={22} /></span>
+        <div><b>{kind.title}</b><small>{name} · {r.code}</small></div>
+        {r.status !== 'created' && <StatusBadge status={r.status} />}
+      </div>
+      <dl className="booked-what">
+        {job.map((d) => <div key={d.key}><dt>{d.label}</dt><dd>{d.value}</dd></div>)}
+        {when && <div><dt>When</dt><dd>{when}</dd></div>}
+        {r.provider_name && <div><dt>With</dt><dd>{r.provider_name}</dd></div>}
+      </dl>
+      <p className="booked-next">{m.body.replace(/^(Booking|Order|Request|Custom request) \S+ (created|raised)\. /, '')}</p>
+      <div className="bk-foot booked-go">
+        <Link className="cta" to={to}>{kind.track} <Icon name="arrow" size={16} /></Link>
+        <div>
+          {r.can_change && <Link className="cta ghost" to={`${to}?do=change`}>Change details</Link>}
+          <Link className="cta ghost" to={`${to}?do=message`}>Message Assistant</Link>
+        </div>
+      </div>
+    </div>
+  );
 }
+const STATUS_LINE = { assigned: 'Provider assigned', quoted: 'Quote waiting for you', in_progress: 'In progress', completed: 'Completed', declined: 'Declined', cancelled: 'Cancelled', escalated: 'Being looked into' };
 
-/** The booking, already filled in. Only what is still needed is asked; everything else is one tap to change. */
-function BookingCard({ m, client, onRaised }) {
+const withinText = (mins) => (mins >= 60 ? `${Math.round(mins / 60)} hour${mins >= 120 ? 's' : ''}` : `${mins} minutes`);
+
+/**
+ * The booking card, for every category: who it is for on top, its details, the price, and one button. It comes filled in
+ * from the chat and cannot be sent while something necessary is empty. Once the chat has moved on it folds into one line,
+ * which opens it again; what was filled in stays.
+ */
+function BookingCard({ m, since, client, onRaised, onDraft, onSend }) {
   const p = m.ai_payload;
-  const schema = m.card_schema || [];
-  const photoField = schema.find((f) => f.type === 'photo');
-  const [card, setCard] = useState(() => ({ ...p.card, ...(photoField && p.photos?.length ? { [photoField.key]: p.photos } : {}) }));
-  // Where each field sits is decided when the card appears, so a field does not jump into the summary while it is typed in
-  const missingNow = (c) => schema.filter((f) => f.required && f.type !== 'photo' && isEmpty(c[f.key])).map((f) => f.key);
-  const [layout, setLayout] = useState(() => ({ ask: missingNow(card), more: schema.filter((f) => !f.required && isEmpty(card[f.key])).map((f) => f.key) }));
-  const [editing, setEditing] = useState(false);
+  const { fields = [] } = p;
+  const custom = m.ai_outcome === 'custom';
+  const kind = KINDS[custom ? 'custom_request' : m.mechanism?.behaviour] || KINDS.live_booking;
+  const has = (k) => fields.some((f) => f.key === k);
+  const [card, setCard] = useState(() => ({ ...p.card, ...(has('what') && p.custom_brief ? { what: p.custom_brief } : {}), ...(has('photos') && p.photos?.length ? { photos: p.photos } : {}) }));
   const [busy, run] = useAction();
-  const [showCustom, setShowCustom] = useState(false);
-  const mech = m.mechanism || p.mechanism;
-  // Provider found on request: the Assistant searches first, so this is a request, not a booking
-  const request = mech?.behaviour === 'provider_request';
-  // A list order for a shop (no menu to pick from): it goes to the shop named here, or the Assistant picks one
-  const order = mech?.behaviour === 'shop_delivery';
-  if (m.request_id) return <Raised id={m.request_id} label={request ? 'Request sent' : order ? 'Order placed' : 'Booked'} />;
+  const [openedAt, setOpenedAt] = useState(null); // opened again by hand, until the next message
 
-  const placed = new Set([...layout.ask, ...layout.more]);
-  const filled = schema.filter((f) => f.type !== 'photo' && !placed.has(f.key) && !isEmpty(card[f.key]));
-  const needed = schema.filter((f) => layout.ask.includes(f.key));
-  const optional = schema.filter((f) => layout.more.includes(f.key));
-  const ready = missingNow(card).length === 0;
-  const toggleEditing = () => {
-    // Something emptied while editing becomes a field to fill in, not a gap in the summary
-    if (editing) setLayout((l) => ({ ask: [...new Set([...l.ask, ...missingNow(card)])], more: l.more }));
-    setEditing(!editing);
-  };
-
+  const needed = stillNeeded(fields, card, p.photos);
+  const change = (c) => { setCard(c); onDraft?.({ category_id: p.category_id, need: p.need?.id, message: m.id, card: c }); };
   const submit = async () => {
     const r = await run(() => client.post('/resident/requests', {
-      type: 'booking', categoryId: p.category_id, messageId: m.id, cardData: card, photos: p.photos || [],
-      title: p.title || undefined,
-    }), request ? 'Request sent' : order ? 'Order sent' : 'Booking created');
-    if (r) onRaised(m.id, r.request, r.note);
+      type: custom ? 'custom' : 'booking', categoryId: p.category_id, messageId: m.id, cardData: card, brief: p.custom_brief || undefined, photos: card.photos || p.photos || [], title: p.title || undefined,
+    }), kind.done);
+    if (r) onRaised(m.id, r);
   };
-  if (showCustom) return <CustomCard m={{ ...m, ai_payload: { ...p, custom_brief: p.custom_brief || card.problem || card.issue || card.need || m.body } }} client={client} onRaised={onRaised} />;
+  const own = p.category_name && !/custom request/i.test(p.category_name) ? plainName(p.category_name) : 'Habrio Assistant';
+  const icon = own === 'Habrio Assistant' ? '✨' : m.category_icon;
+  if (since > 0 && openedAt !== since) {
+    const known = fields.filter((f) => f.required && !isEmpty(card[f.key])).map((f) => plainName(readable(f, card[f.key])));
+    return <Folded icon={icon} title={own} tag="Not sent yet" warn={Boolean(needed)} line={needed ? `Still needed: ${needed}` : known.join(' · ')} action="Open" onClick={() => setOpenedAt(since)} />;
+  }
   return (
     <div className="bk">
-      <div className="bk-head">
-        <div><small>{p.category_name}{p.subcategory ? ` · ${p.subcategory}` : ''}{order && p.shop ? ` · from ${p.shop.name}` : ''}</small><b>{p.title || p.category_name}</b></div>
-        {p.urgency === 'urgent' && <span className="urgent">Urgent</span>}
+      <CardHead icon={icon} title={own} urgent={p.urgency === 'urgent'} side={since > 0 && <button type="button" className="linkish" onClick={() => setOpenedAt(null)}>Close</button>}
+        sub={[kind.sub, p.subcategory && plainName(p.subcategory) !== own && p.subcategory, p.shop && `from ${p.shop.name}`].filter(Boolean).join(' · ')} />
+      <CardFields fields={fields} value={card} onChange={change} client={client} />
+      <div className="bk-info">
+        {custom
+          ? <p><b>Service charge{p.price ? ` ${rupees(p.price.amount)}` : ''}</b> {p.price ? p.price.basis : 'The Assistant confirms it with you before starting.'}</p>
+          : m.pricing && <p><b>Price</b> {m.pricing}</p>}
+        {m.mechanism?.message && <p>{m.mechanism.message}{!custom && m.mechanism.response ? ` ${m.mechanism.response}.` : ''}</p>}
+        {custom && <p>Picked up within about {withinText(p.response_minutes || 120)} in working hours.</p>}
       </div>
-
-      {editing ? (
-        <Fields schema={schema} value={card} onChange={setCard} client={client} />
-      ) : (
-        <>
-          {filled.length > 0 && (
-            <dl className="bk-sum">
-              {filled.map((f) => <div key={f.key}><dt>{f.label.replace(/\?$/, '')}</dt><dd>{readable(f, card[f.key])}</dd></div>)}
-            </dl>
-          )}
-          {photoField && !placed.has(photoField.key) && card[photoField.key]?.length > 0 && <Photos urls={card[photoField.key]} small />}
-          {needed.length > 0 && <Fields schema={needed} value={card} onChange={setCard} client={client} />}
-          {optional.length > 0 && (
-            <details className="bk-more">
-              <summary>Add more details (optional)</summary>
-              <Fields schema={optional} value={card} onChange={setCard} client={client} />
-            </details>
-          )}
-        </>
-      )}
-
-      {m.card_note && <div className="bk-note">{m.card_note}{mech?.response ? ` ${mech.response}.` : ''}</div>}
-      {m.pricing && <div className="bk-price"><b>Price</b> {m.pricing}</div>}
-      <button className="cta" disabled={busy || !ready} onClick={submit}>{busy ? 'Sending…' : !ready ? 'Fill in the details above' : request ? 'Send request' : order ? 'Place order' : 'Confirm booking'}</button>
-      <div className="bk-links">
-        <button className="linkish" onClick={toggleEditing}>{editing ? 'Done editing' : 'Change something'}</button>
-        <button className="linkish" onClick={() => setShowCustom(true)}>Not right? Ask the Habrio team</button>
+      <div className="bk-foot">
+        {needed && <p className="bk-missing">Still needed: {needed}</p>}
+        <button className="cta" disabled={busy || Boolean(needed)} onClick={submit}>{busy ? 'Sending…' : p.confirm_label || kind.button}</button>
+        {!custom && <button className="linkish" onClick={() => onSend('Talk to a Habrio Assistant')}>Not right? Talk to a Habrio Assistant</button>}
       </div>
     </div>
   );
@@ -358,14 +364,13 @@ function BookingCard({ m, client, onRaised }) {
 /** Nearby places: the answer itself. Nothing is booked; if the resident asks Habrio to do it instead, the chat makes it a custom request. */
 function SelfService({ m }) {
   const p = m.ai_payload;
-  if (m.request_id) return <Raised id={m.request_id} />;
   return (
     <div className="bk">
-      <div className="bk-head"><b>Nearby places</b></div>
+      <CardHead icon={m.category_icon || '📍'} title={p.category_name ? plainName(p.category_name) : 'Nearby places'} sub="Places nearby" />
       <ul className="places">
         {p.places.map((pl) => <Place key={pl.id} pl={pl} />)}
       </ul>
-      {p.mechanism?.message && <div className="bk-note">{p.mechanism.message}</div>}
+      {p.mechanism?.message && <div className="bk-info"><p>{p.mechanism.message}</p></div>}
     </div>
   );
 }
@@ -382,7 +387,7 @@ function Place({ pl }) {
           {open && (
             <div className="price-list">
               {pl.items.map((i) => (
-                <div key={`${i.section}-${i.name}`} className="line"><span>{i.name} <small>{i.unit}</small></span><b>{i.price !== null && i.price !== undefined ? money(i.price) : 'Ask there'}</b></div>
+                <div key={`${i.section}-${i.name}`} className="line"><span>{i.name} <small>{i.unit}</small></span><b>{i.price !== null && i.price !== undefined ? rupees(i.price) : 'Ask there'}</b></div>
               ))}
             </div>
           )}
@@ -398,7 +403,6 @@ function CartPreview({ m }) {
   const navigate = useNavigate();
   const p = m.ai_payload;
   const c = p.cart;
-  if (m.request_id) return <Raised id={m.request_id} label="Order placed" />;
   if (!c) return null;
   const review = () => {
     writeCart(user.id, c.shop.id, {
@@ -410,32 +414,17 @@ function CartPreview({ m }) {
   };
   return (
     <div className="bk cart-preview">
-      <div className="bk-head">
-        <div><small>Your cart</small><b>{c.shop.name}</b></div>
-        {c.shop.distance_m != null && <span className="soft">{c.shop.distance_m} m away</span>}
+      <CardHead icon={m.category_icon || '🛒'} title={c.shop.name} sub="Your cart" side={c.shop.distance_m != null && <span className="soft">{c.shop.distance_m} m away</span>} />
+      <div className="bk-rows">
+        <div className="bk-row">
+          {c.lines.map((l) => (
+            <div key={l.id} className="line"><span>{l.qty} × {l.name} <small>{l.unit}</small></span><b>{rupees(l.price * l.qty)}</b></div>
+          ))}
+          <div className="line total"><span>Item total</span><b>{rupees(c.total)}</b></div>
+          {c.not_found?.length > 0 && <p className="soft">Not on their menu: {c.not_found.join(', ')}. It goes to the shop as a note.</p>}
+        </div>
       </div>
-      {c.lines.map((l) => (
-        <div key={l.id} className="line"><span>{l.qty} × {l.name} <small>{l.unit}</small></span><b>{money(l.price * l.qty)}</b></div>
-      ))}
-      <div className="line total"><span>Item total</span><b>{money(c.total)}</b></div>
-      {c.not_found?.length > 0 && <p className="soft">Not on their menu: {c.not_found.join(', ')}. It goes to the shop as a note.</p>}
-      <button className="cta" onClick={review}>Review cart and order</button>
-    </div>
-  );
-}
-
-function NotOffered({ m, client, onRaised, onSend }) {
-  const p = m.ai_payload;
-  const alt = p.not_offered?.alternative;
-  const [asking, setAsking] = useState(false);
-  if (m.request_id) return <Raised id={m.request_id} />;
-  return (
-    <div className="bk">
-      <div className="bk-head"><b>Not something Habrio does right now</b></div>
-      {alt && <p className="soft">Closest thing we do offer: {alt.name}</p>}
-      {asking
-        ? <CustomCard m={m} client={client} onRaised={onRaised} />
-        : <button className="linkish" onClick={() => setAsking(true)}>Ask the Habrio team to help anyway</button>}
+      <div className="bk-foot"><button className="cta" onClick={review}>Review cart and order</button></div>
     </div>
   );
 }
@@ -450,46 +439,6 @@ function Emergency({ m }) {
         {e.numbers.map((n) => <a key={n.number} className="call" href={`tel:${n.number}`}>📞 {n.label} · {n.number}</a>)}
       </div>
       <ol>{e.steps.map((s) => <li key={s}>{s}</li>)}</ol>
-    </div>
-  );
-}
-
-/**
- * A custom request for a Habrio Assistant: the plan the AI wrote from the chat (editable), with the service
- * charge when the pricing guide covered it. Purchases on the way are paid at actual cost.
- */
-function CustomCard({ m, client, onRaised }) {
-  const p = m.ai_payload;
-  const [brief, setBrief] = useState(p.custom_brief || '');
-  const [photos, setPhotos] = useState(p.photos || []);
-  const [busy, run] = useAction();
-  if (m.request_id) return <Raised id={m.request_id} label="Request sent" />;
-  const submit = async () => {
-    const r = await run(() => client.post('/resident/requests', {
-      type: 'custom', brief, photos, messageId: m.id, title: p.title || brief.slice(0, 60),
-    }), 'Request sent to a Habrio Assistant');
-    if (r) onRaised(m.id, r.request, r.note);
-  };
-  const mins = p.response_minutes || 120;
-  const price = p.price;
-  return (
-    <div className="bk">
-      <div className="bk-head">
-        <div><small>Custom request{p.fulfil && p.category_name ? ` · ${p.category_name.replace(/\s*\(.*\)\s*$/, '')}` : ''}</small><b>{p.title || 'For a Habrio Assistant'}</b></div>
-        {p.urgency === 'urgent' && <span className="urgent">Urgent</span>}
-      </div>
-      <label className="field"><span>What the Assistant will do</span>
-        <textarea rows={4} value={brief} onChange={(e) => setBrief(e.target.value)} />
-      </label>
-      <PhotoPicker client={client} value={photos} onChange={setPhotos} />
-      <div className="bk-price">
-        {price ? <><b>Service charge {money(price.amount)}</b> · {price.basis}</> : <b>The Assistant confirms the service charge with you before starting.</b>}
-        <div className="soft">{p.mechanism?.behaviour === 'custom_request' && p.mechanism.message ? p.mechanism.message : 'Anything bought on the way is paid at actual cost; the Assistant coordinates it with you.'}</div>
-      </div>
-      <p className="soft">
-        A Habrio Assistant picks it up within about {mins >= 60 ? `${Math.round(mins / 60)} hour${mins >= 120 ? 's' : ''}` : `${mins} minutes`} in working hours and calls you if anything needs confirming.
-      </p>
-      <button className="cta" disabled={busy || !brief.trim()} onClick={submit}>{busy ? 'Sending…' : 'Send to a Habrio Assistant'}</button>
     </div>
   );
 }

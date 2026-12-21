@@ -2,17 +2,14 @@ import { useEffect, useState } from 'react';
 import { useSession } from '../shared/Login.jsx';
 import { useLoad, Loading, ErrorNote, useAction, fmtDateTime, Modal, routeLabel } from '../shared/ui.jsx';
 import { useSocieties } from './common.jsx';
+import { Decision } from './decisions.jsx';
 
 const FIELDS = [
   ['about_habrio', 'About Habrio: what Habrio is, how it works, prices and fees (general questions are answered from this)', 14],
   ['persona', 'Persona and tone', 4],
-  ['in_scope', 'What Habrio does (in scope)', 3],
-  ['out_of_scope', 'Out of scope', 3],
   ['out_of_scope_text', 'Redirect text for out-of-scope questions', 2],
-  ['self_service_rules', 'Self-service rules (nearby places)', 3],
   ['custom_request_rules', 'Custom request rules', 4],
   ['extra_rules', 'Other rules and guardrails', 4],
-  ['conversation_rules', 'How the conversation should flow (added to every chat; e.g. "for maids always ask about pets")', 4],
 ];
 
 export default function AiContext() {
@@ -50,7 +47,6 @@ export default function AiContext() {
         </div>
       </div>
       <p className="muted small">This is what Habrio's AI knows about how to behave. Categories, booking cards and nearby places are added automatically from their own pages. Per-society notes live in Societies. Try changes in the test chat before publishing.</p>
-      <Limits limits={data.limits} />
       <div className="two-col">
         <div>
           {FIELDS.map(([k, label, rows]) => (
@@ -82,27 +78,6 @@ export default function AiContext() {
           <button className="btn ghost" onClick={() => { setContent(viewing.content); setViewing(null); }}>Copy into the editor</button>
         </Modal>
       )}
-    </div>
-  );
-}
-
-/** How the conversation is paced. Saved straight away, no publish needed. There is no hard stop: the resident decides when to book. */
-function Limits({ limits = {} }) {
-  const { client } = useSession();
-  const [v, setV] = useState({ ai_wrap_up_after: limits.ai_wrap_up_after ?? limits.ai_max_questions ?? 4, ai_confidence: limits.ai_confidence ?? 0.6 });
-  const [busy, run] = useAction();
-  const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
-  return (
-    <div className="panel pad" style={{ marginBottom: 14 }}>
-      <b>Conversation pace</b>
-      <p className="muted small">Habrio talks a need through like a person and shows the booking card only when the resident asks for it (the button under its message, or a yes). Nothing here forces a card: after the number below, the AI is only nudged to offer to go ahead.</p>
-      <div className="row">
-        <label className="field"><span>Nudge to offer the booking after about (questions per need)</span><input type="number" min="1" max="10" value={v.ai_wrap_up_after} onChange={set('ai_wrap_up_after')} /></label>
-        <label className="field"><span>Sure enough to skip "which one?" (0.3–0.95)</span><input type="number" step="0.05" min="0.3" max="0.95" value={v.ai_confidence} onChange={set('ai_confidence')} /></label>
-        <button className="btn ghost" disabled={busy} onClick={() => run(() => client.put('/admin/settings', {
-          ai_wrap_up_after: Number(v.ai_wrap_up_after) || 4, ai_confidence: Number(v.ai_confidence) || 0.6,
-        }), 'Saved')}>Save</button>
-      </div>
     </div>
   );
 }
@@ -142,6 +117,7 @@ function TestChat({ content }) {
             {m.body || <span className="muted">(card only)</span>}
             {m.result && (
               <div className="ai-meta">
+                {m.result.decision && <Decision t={{ ...m.result.decision, step_reason: m.result.decision.reason, ladder_step: m.result.decision.ladder, questions_asked: m.result.decision.questions }} />}
                 <b>{m.result.outcome}</b>
                 {m.result.route && <> · {routeLabel(m.result.route)}</>}
                 {m.result.urgency === 'urgent' && ' · urgent'} · {m.result.engine}

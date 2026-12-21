@@ -3,7 +3,6 @@
 // The catalogue itself (query categories, provider categories, mechanisms) is edited in the admin dashboard.
 
 export const TIME_WINDOWS = ['As soon as possible', 'Morning (8 am–12 pm)', 'Afternoon (12–4 pm)', 'Evening (4–8 pm)'];
-export const DELIVERY_SLOTS = ['As soon as possible', 'Within 2 hours', 'This evening', 'Tomorrow morning'];
 
 /**
  * What the app can do. Every fulfilment mechanism the admin defines is built on one of these; the behaviour
@@ -32,8 +31,8 @@ export const EMERGENCY_DEFAULTS = {
  * "fire alarm", "smoke detector" and the like are not emergencies.
  */
 export const EMERGENCY_SIGNS = [
-  { pc: 'PC103', re: /\b(fire(?![\s-]*(alarm|extinguisher|safety|exit|place|cracker|work))|flames?|(?<!cigarette\s)smoke(?![\s-]*(detector|alarm))|burning smell|smell(s|ing)? (of )?(gas|burning)|(gas|lpg|cylinder) (is )?(leak(s|ing|age)?|smell)|leak(s|ing|age)? (of |in )?(the )?(gas|lpg|cylinder)|electric shock)\b/i },
-  { pc: 'PC057', re: /\b(unconscious|collapsed|not breathing|can'?t breathe|heart attack|chest pain|heavy bleeding|bleeding (a lot|heavily|badly)|fainted|seizure|ambulance)\b/i },
-  { pc: 'PC104', re: /\b(break[- ]?in|breaking in|intruder|burglar|robbery|thie(f|ves) (in|at|inside))\b/i },
+  { pc: 'PC103', re: /\b(fire(?![\s-]*(alarm|extinguisher|safety|exit|place|cracker|work|proof|brigade number|(my|our|the|him|her|this|that)\s+(maid|cook|driver|nanny|helper|him|her)|(him|her)\b))|flames?|(?<!cigarette\s)smoke(?![\s-]*(detector|alarm))|burning smell|smell(s|ing)? (of )?(gas|burning)|(gas|lpg|cylinder) (is )?(leak(s|ing|age)?|smell)|leak(s|ing|age)? (of |in )?(the )?(gas|lpg|cylinder)|electric shock|aag lag\w*|aag (laga|lagi)|dhua[an]?|gas ki (smell|badbu|boo)|gas leak\w*|current lag\w*)\b/i },
+  { pc: 'PC057', re: /\b(unconscious|collapsed|not breathing|can'?t breathe|heart attack|chest pain|heavy bleeding|bleeding (a lot|heavily|badly)|fainted|seizure|ambulance|behosh|saans nahi|seene mein dard|khoon (beh|nikal)\w*)\b/i },
+  { pc: 'PC104', re: /\b(break[- ]?in|breaking in|intruder|burglar|robbery|thie(f|ves) (in|at|inside)|chor (ghus|aa)\w*|ghar mein chor)\b/i },
 ];
 export const EMERGENCY_FALLBACK = { headline: 'This sounds urgent', numbers: [{ label: 'Emergency', number: '112' }], steps: ['Please call the emergency number now.', 'Stay safe and tell building security.'] };

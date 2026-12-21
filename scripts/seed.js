@@ -1,10 +1,10 @@
 // Loads starting data for the launch society. Safe to run twice: it skips if data already exists.
 // To start over: `npm run db:reset` (deletes everything, then migrates and seeds again).
 import { pool, tx } from '../server/db.js';
+import { todayIST } from '../server/lib/cards.js';
 import {
-  SOCIETY, USERS, PROVIDERS, PLACES, PLANS, AI_CONTEXT, SETTINGS, PRICING_RULES,
+  SOCIETY, USERS, PROVIDERS, SHOP_MENUS, PLACES, PLACE_ITEMS, PLANS, AI_CONTEXT, SETTINGS, PRICING_RULES,
 } from './seed-data.js';
-import { SAMPLE_PROVIDER_PCS } from './legacy-map.js';
 
 const existing = await pool.query('SELECT count(*)::int AS n FROM societies');
 if (existing.rows[0].n > 0) {
@@ -77,24 +77,30 @@ await tx(async (c) => {
   for (const p of PROVIDERS) {
     const row = await one(
       `INSERT INTO providers (type, name, contact_person, phone, area, rate_card, availability_note, verification_status,
-                              status, rating_avg, rating_count, jobs_count, notes, added_by, verification_checklist)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'verified','active',$8,$9,$10,$11,$12,$13) RETURNING id`,
+                              status, rating_avg, rating_count, jobs_count, notes, added_by, verification_checklist, ai_context)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'verified','active',$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
       [p.type, p.name, p.contact || null, p.phone, SOCIETY.area, p.rate, p.avail, p.rating, Math.round(p.jobs / 3), p.jobs,
         'Sample data: replace with a real, verified provider.', admin.id,
-        JSON.stringify({ id_proof: true, address_proof: true, reference_check: true, trial_job: true })],
+        JSON.stringify({ id_proof: true, address_proof: true, reference_check: true, trial_job: true }), SHOP_MENUS[p.name]?.rules || ''],
     );
     provIds[p.name] = row.id;
-    for (const code of SAMPLE_PROVIDER_PCS[p.name] || []) await q('INSERT INTO provider_categories VALUES ($1,$2)', [row.id, catIds[code]]);
+    for (const code of p.pcs) await q('INSERT INTO provider_categories VALUES ($1,$2)', [row.id, catIds[code]]);
     await q('INSERT INTO provider_societies (provider_id, society_id, distance_m) VALUES ($1,$2,$3)', [row.id, society.id, p.dist ?? null]);
+    for (const [i, [section, item, unit, price, description = '']] of (SHOP_MENUS[p.name]?.items || []).entries()) {
+      await q('INSERT INTO catalog_items (provider_id, section, name, unit, price, description, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7)', [row.id, section, item, unit, price, description, i]);
+    }
   }
 
   // Self-service places
   for (const p of PLACES) {
-    await q(
+    const place = await one(
       `INSERT INTO places (society_id, name, kind, tags, address, distance_m, timings, delivers, notes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'Sample data')`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'Sample data') RETURNING id`,
       [society.id, p.name, p.kind, p.tags, SOCIETY.area, p.distance_m, p.timings, p.delivers],
     );
+    for (const [i, [section, item, unit, price]] of (PLACE_ITEMS[p.name] || []).entries()) {
+      await q('INSERT INTO place_items (place_id, section, name, unit, price, sort_order) VALUES ($1,$2,$3,$4,$5,$6)', [place.id, section, item, unit, price, i]);
+    }
   }
 
   // AI context v1 (published)
@@ -130,16 +136,16 @@ await tx(async (c) => {
   };
 
   await addRequest({ type: 'booking', who: priya, cat: 'PC005', sub: 'Water leakage / dripping tap', title: 'Plumber: shower mixer leaking',
-    card: { problem: 'Shower mixer in the master bathroom is leaking from the handle.', preferred_date: new Date().toISOString().slice(0, 10), time_window: 'Evening (4–8 pm)' },
+    card: { problem: 'Shower mixer in the master bathroom is leaking from the handle.', preferred_date: todayIST(), time_window: 'Evening (4–8 pm)' },
     brief: 'Looks like a shower mixer cartridge/handle leak. May need a replacement mixer.', status: 'created', priority: 'urgent', ageMin: 25 });
   await addRequest({ type: 'booking', who: arjun, cat: 'PC011', sub: 'AC not cooling / service', title: 'AC service: bedroom split AC not cooling',
-    card: { appliance: 'Split AC', brand: 'Voltas', issue: 'Bedroom split AC (1.5 ton) not cooling well.', time_window: 'Morning (8 am–12 pm)' },
+    card: { appliance: 'Split AC', brand: 'Voltas', issue: 'Bedroom split AC (1.5 ton) not cooling well.', preferred_date: todayIST(1), time_window: 'Morning (8 am–12 pm)' },
     brief: 'Split AC low cooling: service first, gas check if needed.', status: 'assigned', provider: 'Sample AC Technician (Faiz)', ageMin: 140, sla: 180, note: 'Faiz will visit tomorrow morning' });
   await addRequest({ type: 'custom', who: priya, title: 'Get school shoes repaired',
     brief: 'Resident wants the team to take her son\'s school shoes (sole coming off) to a cobbler and bring them back by Friday. Budget up to ₹300.',
     status: 'created', ageMin: 50 });
   const done = await addRequest({ type: 'booking', who: arjun, cat: 'PC042', sub: 'Ironing / pressing', title: 'Ironing pickup: 15 clothes',
-    card: { items: ['10 shirts', '5 trousers'], time_window: 'Morning (8 am–12 pm)' },
+    card: { items: ['10 shirts', '5 trousers'], preferred_date: todayIST(-1), time_window: 'Morning (8 am–12 pm)' },
     status: 'completed', provider: 'Sample Ironing Stall (Tower C gate)', ageMin: 60 * 26 });
   await q('INSERT INTO ratings (request_id, resident_id, provider_id, score, comment) VALUES ($1,$2,$3,5,$4)',
     [done, arjun.id, provIds['Sample Ironing Stall (Tower C gate)'], 'Quick and neat']);

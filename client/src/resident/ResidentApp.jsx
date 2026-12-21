@@ -1,10 +1,11 @@
 // Resident app: chat with Habrio, my requests, account.
-import { useState } from 'react';
-import { Routes, Route, NavLink, useParams, Link } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Routes, Route, NavLink, useParams, useSearchParams, Link } from 'react-router-dom';
 import { AuthGate, useSession } from '../shared/Login.jsx';
 import {
-  StatusBadge, timeAgo, useLoad, Loading, ErrorNote, Empty, CardForm, CardValues, Photos, Stars, useAction, rupees, Modal,
+  StatusBadge, timeAgo, useLoad, Loading, ErrorNote, Empty, Photos, Stars, useAction, rupees, Modal,
 } from '../shared/ui.jsx';
+import { CardFields, CardValues, stillNeeded } from '../shared/card.jsx';
 import { Timeline, RequestChat, CallButton } from '../shared/RequestParts.jsx';
 import Chat from './Chat.jsx';
 import Home from './Home.jsx';
@@ -92,12 +93,22 @@ function RequestDetail() {
   const [editing, setEditing] = useState(null);
   const [rating, setRating] = useState({ score: 0, comment: '' });
   const [issue, setIssue] = useState(null);
+  // The confirmation in the chat leads straight to changing the details, or to the Assistant
+  const [params] = useSearchParams();
+  const chat = useRef(null);
+  const came = data && params.get('do');
+  useEffect(() => {
+    if (came === 'message') chat.current?.scrollIntoView({ block: 'start' });
+    if (came === 'change' && data.request.type === 'booking' && ['created', 'assigned'].includes(data.request.status)) setEditing(data.request.card_data || {});
+    // Once, when the page has loaded: not again at every refresh
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [came]);
 
   if (loading) return <Loading />;
   if (error) return <ErrorNote error={error} />;
   const r = data.request;
   const act = async (fn, msg) => { if (await run(fn, msg)) reload(true); };
-  const canEdit = r.type === 'booking' && ['created', 'assigned'].includes(r.status);
+  const canEdit = r.type === 'booking' && !r.order_items?.length && ['created', 'assigned'].includes(r.status);
   const canCancel = ['created', 'assigned', 'quoted'].includes(r.status);
 
   return (
@@ -144,22 +155,21 @@ function RequestDetail() {
       )}
 
       <div className="panel">
-        {r.type === 'custom'
-          ? <><div className="muted small">Your request</div><p>{r.ai_brief}</p></>
-          : r.order_items?.length > 0
-            ? <CardValues schema={r.card_schema || []} data={withoutItems(r.card_data, r.card_schema)} />
-          : editing
-            ? <>
-                <CardForm schema={r.card_schema || []} value={editing} onChange={setEditing} client={client} />
-                <div className="row">
-                  <button className="btn primary" disabled={busy} onClick={async () => { if (await run(() => client.patch(`/resident/requests/${r.id}`, { cardData: editing }), 'Booking updated')) { setEditing(null); reload(true); } }}>Save changes</button>
-                  <button className="btn ghost" onClick={() => setEditing(null)}>Cancel</button>
-                </div>
-              </>
-            : <>
-                <CardValues schema={r.card_schema} data={r.card_data} />
-                {canEdit && <button className="btn link small" onClick={() => setEditing(r.card_data)}>Change details</button>}
-              </>}
+        {r.type === 'custom' && <><div className="muted small">Your request</div><p style={{ whiteSpace: 'pre-line' }}>{r.ai_brief}</p></>}
+        {editing
+          ? <>
+              <CardFields fields={r.fields} value={editing} onChange={setEditing} client={client} />
+              {stillNeeded(r.fields, editing, r.photos) && <p className="bk-missing">Still needed: {stillNeeded(r.fields, editing, r.photos)}</p>}
+              <div className="row">
+                <button className="btn primary" disabled={busy || Boolean(stillNeeded(r.fields, editing, r.photos))} onClick={async () => { if (await run(() => client.patch(`/resident/requests/${r.id}`, { cardData: editing }), 'Booking updated')) { setEditing(null); reload(true); } }}>Save changes</button>
+                <button className="btn ghost" onClick={() => setEditing(null)}>Cancel</button>
+              </div>
+            </>
+          : <>
+              {/* The items are shown as the order, the plan as the request, and the photos below */}
+              <CardValues fields={r.fields} data={r.card_data} skip={['what', 'photos', ...(r.order_items?.length ? ['items'] : [])]} />
+              {canEdit && <button className="btn link small" onClick={() => setEditing(r.card_data || {})}>Change details</button>}
+            </>}
         <Photos urls={r.photos} small />
       </div>
 
@@ -183,7 +193,7 @@ function RequestDetail() {
       )}
       {r.rating && <div className="panel">Your rating: <Stars value={r.rating.score} size={18} /> {r.rating.comment}</div>}
 
-      <h3>Chat with Habrio Assistant</h3>
+      <h3 ref={chat}>Chat with Habrio Assistant</h3>
       <RequestChat client={client} request={r} me={user} onSent={() => reload(true)} />
 
       <h3>Timeline</h3>
@@ -201,10 +211,6 @@ function RequestDetail() {
     </div>
   );
 }
-
-/** The card's other details (slot, payment): the items themselves are shown as the order. */
-const withoutItems = (data = {}, schema = []) => Object.fromEntries(Object.entries(data || {})
-  .filter(([k]) => k !== 'items' && schema.find((f) => f.key === k)?.type !== 'items'));
 
 /** A delivery order: what was ordered, at what price, and anything the shop could not supply. */
 function OrderLines({ r }) {

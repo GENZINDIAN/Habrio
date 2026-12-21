@@ -6,12 +6,15 @@ const SHOP_WHERE = `p.status = 'active' AND p.type = 'shop'
   AND EXISTS (SELECT 1 FROM provider_societies s WHERE s.provider_id = p.id AND s.society_id = $1)
   AND EXISTS (SELECT 1 FROM catalog_items i WHERE i.provider_id = p.id AND i.available)`;
 
+/** Shops with a store. Each comes with the provider category its orders are for: one that is delivered, when it has several (a tiffin service also takes meal plans). */
 export async function listShops(societyId, categoryId = null) {
   return many(
     `SELECT p.id, p.name, p.rating_avg, p.rating_count, p.jobs_count, ps.distance_m, p.timings, p.availability_note, p.rate_card,
             (SELECT count(*)::int FROM catalog_items i WHERE i.provider_id = p.id AND i.available) AS item_count,
-            (SELECT min(pc.category_id) FROM provider_categories pc WHERE pc.provider_id = p.id
-                AND ($2::int IS NULL OR pc.category_id = $2)) AS category_id
+            (SELECT pc.category_id FROM provider_categories pc JOIN categories c ON c.id = pc.category_id
+                LEFT JOIN fulfilment_mechanisms m ON m.code = c.mechanism LEFT JOIN society_categories sc ON sc.category_id = c.id AND sc.society_id = $1
+              WHERE pc.provider_id = p.id
+              ORDER BY COALESCE(m.behaviour = 'shop_delivery', FALSE) DESC, (c.id = $2) DESC NULLS LAST, COALESCE(sc.enabled, FALSE) DESC, c.id LIMIT 1) AS category_id
        FROM providers p JOIN provider_societies ps ON ps.provider_id = p.id AND ps.society_id = $1
       WHERE ${SHOP_WHERE}
         AND ($2::int IS NULL OR EXISTS (SELECT 1 FROM provider_categories pc WHERE pc.provider_id = p.id AND pc.category_id = $2))

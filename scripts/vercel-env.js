@@ -11,7 +11,8 @@ import dotenv from 'dotenv';
 import { ROOT } from '../server/config.js';
 
 const read = (file) => (fs.existsSync(file) ? dotenv.parse(fs.readFileSync(file)) : {});
-const local = read(path.join(ROOT, '.env'));
+// .env points at the local database; the hosted one's settings are in .env.supabase
+const local = { ...read(path.join(ROOT, '.env')), ...read(path.join(ROOT, '.env.supabase')) };
 const outFile = path.join(ROOT, '.env.vercel');
 const before = read(outFile);
 const arg = process.argv.indexOf('--key');

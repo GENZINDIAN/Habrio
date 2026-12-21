@@ -27,7 +27,7 @@ export default function QueryCategories() {
         <h1>Query categories</h1>
         <div className="row">
           <input placeholder="Search, e.g. maid" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 220 }} />
-          <button className="btn primary" onClick={() => setEditing({ name: '', icon: '🧰', covers: '', ai_context: '', coming_soon: '', not_offered: '', sort_order: data.qcs.length })}>+ New query category</button>
+          <button className="btn primary" onClick={() => setEditing({ name: '', icon: '🧰', covers: '', ai_context: '', coming_soon: '', not_offered: '', disambiguation: '', safety: '', info_faq: '', sort_order: data.qcs.length })}>+ New query category</button>
         </div>
       </div>
       <p className="muted small">
@@ -36,7 +36,7 @@ export default function QueryCategories() {
         do it, says it is coming soon, or says Habrio does not offer it and suggests where to go instead. Change a provider category's area or
         mechanism in Provider categories.
       </p>
-      {editing && <QcEditor initial={editing} onDone={() => { setEditing(null); reload(true); }} />}
+      {editing && <QcEditor key={editing.code || 'new'} initial={editing} codes={data.pcs.filter((p) => p.qc_code && p.qc_code === editing.code)} onDone={() => { setEditing(null); reload(true); }} />}
       {rows.map(({ qc, pcs }) => (
         <section key={qc.code} className="panel pad" style={{ marginBottom: 10 }}>
           <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -46,6 +46,11 @@ export default function QueryCategories() {
           {qc.covers && <div className="muted small">{qc.covers}</div>}
           {qc.ai_context ? <p className="small">{qc.ai_context.length > 260 ? `${qc.ai_context.slice(0, 259)}…` : qc.ai_context}</p>
             : <p className="small attention">No guidance for the AI yet: add how to tell its provider categories apart.</p>}
+          {lines(qc.disambiguation).map((l) => {
+            const [question, ...options] = l.split('|').map((x) => x.trim());
+            return <div key={l} className="small"><b>Which one?</b> {question} <span className="muted">{options.map((o) => o.replace(/\s*=\s*/, ' → ')).join(' · ')}</span></div>;
+          })}
+          {pcs.filter((p) => p.active).length > 1 && !lines(qc.disambiguation).length && qc.disambiguation !== undefined && <div className="small muted">No “which one?” question: the AI words its own when it cannot tell the providers apart.</div>}
           {lines(qc.coming_soon).length > 0 && <div className="small"><b>Coming soon:</b> {lines(qc.coming_soon).join(' · ')}</div>}
           {lines(qc.not_offered).length > 0 && <div className="small"><b>Not offered:</b> {lines(qc.not_offered).join(' · ')}</div>}
           {pcs.length > 0 && (
@@ -56,7 +61,7 @@ export default function QueryCategories() {
                   <tr key={p.id}>
                     <td><Link to={`/admin/categories?id=${p.id}`}>{p.icon} {p.name}</Link>{p.active ? '' : ' (off)'}</td>
                     <td className="small">{p.mechanism_name || 'none'}</td>
-                    <td className="small">{p.provider_count}</td>
+                    <td className="small">{p.provider_count}{p.active && p.provider_count === 0 && ['live_booking', 'shop_delivery'].includes(p.behaviour) && <span className="attention"> · nobody yet</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -73,7 +78,7 @@ export default function QueryCategories() {
   );
 }
 
-function QcEditor({ initial, onDone }) {
+function QcEditor({ initial, codes, onDone }) {
   const { client } = useSession();
   const [form, setForm] = useState(initial);
   const [busy, run] = useAction();
@@ -91,6 +96,13 @@ function QcEditor({ initial, onDone }) {
       <Input form={form} setForm={setForm} k="covers" label="What it covers, in a line (shown in the dashboard and to the AI)" type="textarea" rows={2} />
       <Input form={form} setForm={setForm} k="ai_context" type="textarea" rows={6}
         label="Guidance for the AI: what residents usually ask here, how to tell the provider categories apart (which question decides it), what advice to give, when no provider is needed" />
+      <Input form={form} setForm={setForm} k="disambiguation" type="textarea" rows={4}
+        label="Which one? The one question that tells its provider categories apart, one per line, as “Question? | First answer = PC001 | Second answer = PC002”" />
+      <p className="muted small">Asked at most once per need, with the answers as chips, and only when the message does not already say it. {codes.length > 0 && <>Codes here: {codes.map((c) => `${c.code} ${c.name}`).join(' · ')}</>}</p>
+      <div className="two-col">
+        <Input form={form} setForm={setForm} k="safety" type="textarea" rows={4} label="Safety: what the AI must always or never say here" />
+        <Input form={form} setForm={setForm} k="info_faq" type="textarea" rows={4} label="Common questions, one per line, as “Question? — answer”. Questions are answered only from facts written here and in the provider categories" />
+      </div>
       <div className="two-col">
         <Input form={form} setForm={setForm} k="coming_soon" type="textarea" rows={4}
           label="Coming soon: needs Habrio is adding, one per line, as “need — what to do meanwhile”" />

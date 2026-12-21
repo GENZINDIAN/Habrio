@@ -4,8 +4,9 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useSession } from '../shared/Login.jsx';
-import { useLoad, Loading, ErrorNote, Empty, useAction } from '../shared/ui.jsx';
-import { Icon, Fields, Sheet, ShopList, money, readCart, writeCart, clearCart } from './parts.jsx';
+import { useLoad, Loading, ErrorNote, Empty, useAction, rupees } from '../shared/ui.jsx';
+import { CardFields, stillNeeded } from '../shared/card.jsx';
+import { Icon, Sheet, ShopList, readCart, writeCart, clearCart } from './parts.jsx';
 
 export function Shops() {
   const { client } = useSession();
@@ -56,18 +57,17 @@ export function ShopMenu() {
   const sections = [...new Set(items.map((i) => i.section))];
   const visibleSections = [...new Set(shown.map((i) => i.section))];
   const bump = (itemId, d) => setCart({ ...cart, [itemId]: Math.max(0, Math.min(99, (cart[itemId] || 0) + d)) });
-  // The items come from the cart, so only the remaining card fields are asked
-  const schema = data.card_schema.filter((f) => f.type !== 'items');
-  // Delivery slot and payment start on their first option (as soon as possible, cash on delivery): one tap to change
-  const preset = schema.filter((f) => f.required && f.type === 'choice' && ['when', 'card'].includes(f.kind) && f.options?.length);
-  const value = { ...Object.fromEntries(preset.map((f) => [f.key, f.options[0]])), ...card };
-  const empty = (v) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
-  const missing = schema.filter((f) => f.required && f.type !== 'photo' && empty(value[f.key]));
+  // The order's card without what this screen already has: the items are the cart, the note is written under it
+  const noteField = data.fields.find((f) => f.key === 'notes');
+  const fields = data.fields.filter((f) => !['items', 'notes'].includes(f.key));
+  const pay = fields.find((f) => f.key === 'payment')?.options?.[0];
+  const value = { ...(pay ? { payment: pay } : {}), ...card };
+  const needed = stillNeeded(fields, value);
   const jump = (s) => document.getElementById(sectionId(s))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   const order = async () => {
     const r = await run(() => client.post('/resident/requests', {
-      type: 'booking', categoryId, providerId: shop.id, cardData: value, photos: schema.filter((f) => f.type === 'photo').flatMap((f) => value[f.key] || []),
+      type: 'booking', categoryId, providerId: shop.id, cardData: value, photos: value.photos || [],
       cart: lines.map((l) => ({ id: l.id, qty: l.qty })), orderNote: note, messageId: Number(params.get('messageId')) || undefined,
     }), 'Order sent to the shop');
     if (r) {
@@ -108,7 +108,7 @@ export function ShopMenu() {
               <span className="item-text">
                 <b>{i.name}</b>
                 {i.description && <small>{i.description}</small>}
-                <small>{i.unit ? `${i.unit} · ` : ''}<b className="price">{money(i.price)}</b></small>
+                <small>{i.unit ? `${i.unit} · ` : ''}<b className="price">{rupees(i.price)}</b></small>
               </span>
               {cart[i.id]
                 ? <span className="stepper"><button onClick={() => bump(i.id, -1)} aria-label={`Remove one ${i.name}`}>−</button><b>{cart[i.id]}</b><button onClick={() => bump(i.id, 1)} aria-label={`Add one ${i.name}`}>+</button></span>
@@ -120,7 +120,7 @@ export function ShopMenu() {
       {!shown.length && <Empty>Nothing matches “{q}”. Ask in the chat and the Habrio Assistant can check with the shop.</Empty>}
       {lines.length > 0 && (
         <button className="cartbar" onClick={() => setCheckout(true)}>
-          <span>{count} item{count === 1 ? '' : 's'} · {money(total)}</span><span>View cart <Icon name="arrow" size={16} /></span>
+          <span>{count} item{count === 1 ? '' : 's'} · {rupees(total)}</span><span>View cart <Icon name="arrow" size={16} /></span>
         </button>
       )}
       {checkout && (
@@ -130,17 +130,19 @@ export function ShopMenu() {
             <div key={l.id} className="line cart-line">
               <span>{l.name} <small>{l.unit}</small></span>
               <span className="stepper small"><button onClick={() => bump(l.id, -1)} aria-label={`Remove one ${l.name}`}>−</button><b>{l.qty}</b><button onClick={() => bump(l.id, 1)} aria-label={`Add one ${l.name}`}>+</button></span>
-              <b className="amount">{money(l.price * l.qty)}</b>
+              <b className="amount">{rupees(l.price * l.qty)}</b>
             </div>
           ))}
-          {lines.length > 0 && <div className="line total"><span>Item total</span><b>{money(total)}</b></div>}
-          <label className="field"><span>Note for the shop (optional)</span>
-            <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Amul butter if the other brand is out" />
-          </label>
+          {lines.length > 0 && <div className="line total"><span>Item total</span><b>{rupees(total)}</b></div>}
+          {noteField && (
+            <label className="field"><span>{noteField.label} (optional)</span>
+              <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Amul butter if the other brand is out" />
+            </label>
+          )}
           <div className="deliver-to"><Icon name="home" size={16} /> Deliver to {user.towerName ? `${user.towerName} ` : ''}{user.flat}, {user.societyName}</div>
-          <Fields schema={schema} value={value} onChange={setCard} client={client} />
-          <button className="cta" disabled={busy || !lines.length || missing.length > 0} onClick={order}>
-            {busy ? 'Placing order…' : missing.length ? `Choose: ${missing.map((f) => f.label).join(', ')}` : `Place order · ${money(total)}`}
+          <CardFields fields={fields} value={value} onChange={setCard} client={client} />
+          <button className="cta" disabled={busy || !lines.length || Boolean(needed)} onClick={order}>
+            {busy ? 'Placing order…' : needed ? `Still needed: ${needed}` : `Place order · ${rupees(total)}`}
           </button>
           <p className="soft center">The order goes straight to {shop.name}. Your Habrio Assistant confirms the items with them, and checks with you before any change. You pay on delivery.</p>
         </Sheet>

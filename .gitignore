@@ -5,6 +5,8 @@ uploads/*
 .env
 # The settings for the hosted version (npm run vercel:env): secrets, never committed
 .env.vercel
+# The Supabase (live) database settings, used by the :supabase commands: secrets, never committed
+.env.supabase
 .DS_Store
 *.log
 .gcloud/
